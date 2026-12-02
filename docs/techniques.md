@@ -97,7 +97,7 @@ Copies of a road part (`Levels/HP2/Roads/R18_SL4-...-Part5`, 100.2 x 15.4 m) in 
 long axis (`R:` rotation, the editor's "nachylenie"). AI traffic and the cops do not use them: the AI
 reads only `levels/hp2/roadai/rn_hp2pc32` (see ai-road-network.md).
 
-## Grass and stones under a new road (open)
+## Grass and stones under a new road (testing)
 
 - The tufts and stones are the terrain's **mesh scattering**: 42 `TerrainMeshScatteringType`s on the
   37 `SingleTerrainLayerData` of `Levels/HP2/HP2_Terrain/HP2_Terrain`, sown by each layer's **mask**
@@ -107,5 +107,17 @@ reads only `levels/hp2/roadai/rn_hp2pc32` (see ai-road-network.md).
 - The game's own roads keep them off by their painted terrain layers, not by decals: the terrain decals
   (`levels/hp2/hp2_terrain/hp2_terrain.decals`, decoded in file-formats.md) are dirt-road paint only, 189
   of them, with no scatter-mask pass.
-- So removing grass under a new road means **painting the terrain mask** there (a layer without
-  scattering): the mask tiles of the streaming tree are the next thing to decode.
+- So removing grass under a new road means **painting the terrain mask** there.
+- The masks (02.12): a 256 m tile's second chunk (k = 1 in the streaming tree's table) is n planes of
+  66 x 66 bytes, one a layer the tile uses (n = 1..34; which layers is not known yet). Texel (r, c) lies at
+  x0 + 4(c - 1), z0 + 4(r - 1): proved by the seams - a plane's columns 64-65 are its east neighbour's 0-1
+  for 2247 of the columns that have a match at all (no other orientation or border matches). The game's
+  roads are in them as their own mix of layers: under the asphalt some layers drop to 0 and others rise
+  to 255 (`mods/under_road.py`-style comparisons, R18 lake tiles).
+- `editor/ground.py` (the project's "Clear the ground under my roads"): under each road part (one texel
+  more around it) it writes the mix the game has under its own road in the same tile (each layer's
+  median there); tiles with no game road are left. The modified chunk goes into the mod
+  (`chunkfile|id|file`, `AssetManager.ModifyChunk`). In-game test: `TurboRivals grass test v0.1`
+  (projects/grass_test.json, three parts on the R18 lake bed) - does the grass go?
+- Open: the main chunk holds more mask-like planes after the heightfield and its min/max blocks (layout
+  unknown) - if the grass stays, the scatter density may come from those.
