@@ -1,0 +1,56 @@
+# TurboMapEditor
+
+A map editor for TurboRivals (Need for Speed Rivals): a top view of Redview County where you place
+buildings and road pieces, open areas (invisible walls, out-of-bounds rules, the streaming softlock),
+and build the Frosty mod (`.fbmod`) in one click.
+
+## Start
+
+    start.bat                      (or: python -I editor/server.py, then http://127.0.0.1:8765)
+
+Once, before the first build: `powershell -File tool\build.ps1`. It copies the Frosty Editor
+(`Documents\FrostyEditor`, opened on Rivals at least once so it has its cache) to
+`%LOCALAPPDATA%\TurboMapEditor\frosty` and compiles `RoadTool.exe` there. Nothing of the game or of
+your Frosty install is changed: the editor writes mods, Frosty Mod Manager applies them.
+
+## Using it
+
+- **Obiekty**: the catalog - the game's 375 buildings (326 of them tested in game: 325 work,
+  `docs/showroom-results.md`), road pieces, trees. Pick one, click on the map to put it down (again and again), `Q`/`E` turn it, `Esc` stops.
+  Far-view buildings (DZ2/DZ3, "widma": they vanish up close and leave their collision) are hidden unless
+  asked for; the one that crashes the game cannot be placed.
+- On the map: click to select, drag to move, drag on empty ground to select a box, right mouse to pan,
+  wheel to zoom, `Shift`+wheel to turn by 1 degree, `Ctrl+D` duplicate, `Del` delete, `Ctrl+Z` undo.
+- The inspector: x, y (height), z, turn, and for road pieces the pitch (a ramp). "y z mapy" takes the
+  height from the nearest road or object.
+- **Obszary**: per area, take out its invisible walls and/or its out-of-bounds rule; for the whole map,
+  switch the roads' streaming off (the bypass of the out-of-bounds softlock) and make non-drivable
+  surfaces drivable. Walls are red on the map, bounds orange, opened ones green.
+- **Zbuduj moda**: saves, writes the plan (`mods/<name>_v<version>.txt`), runs RoadTool, puts
+  `<name> v<version>.fbmod` in `mods/` and in Downloads, and raises the version for the next build
+  (Frosty applies a mod again only under a new name or version).
+- Everyone in a session needs the same map mod and version.
+
+## Layout
+
+| path | what |
+|---|---|
+| `editor/server.py` | the local server (127.0.0.1 only, standard library) |
+| `editor/project.py` | project -> plan -> RoadTool -> `.fbmod` (also from the command line) |
+| `editor/web/` | the editor page |
+| `tool/RoadTool.cs`, `tool/build.ps1` | the FrostySdk tool: reads the game, writes the mods, inspects other mods (`moddiff`) |
+| `projects/` | the maps (JSON); `dust_lake_city.json` is Dust Lake City 1.9 |
+| `data/` | what was taken from the game: buildings and their boxes, R18 objects and walls; `data/editor/` the editor's map data (`scripts/make_editor_data.py`); `data/game/` raw game files (not in git) |
+| `plans/` | the planners the city was made with before the editor |
+| `docs/techniques.md` | what changes what in the world: walls, bounds, the softlock, groups, buildings, grass |
+| `docs/file-formats.md` | the terrain decals, AI roads, group collision, terrain streaming |
+
+## Rebuilding the map data
+
+    powershell -File scripts\extract.ps1          (RoadTool areas -> data/editor/areas_raw.json, then the rest)
+    python -I scripts\make_editor_data.py
+
+## Thanks
+
+The area-opening techniques were learned from Ryve_Ethan's Open Areas mod (nfsmods.xyz/mod/7049), by
+comparing it with the game; none of its files are part of this repository.
