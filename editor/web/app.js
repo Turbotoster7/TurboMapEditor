@@ -23,7 +23,7 @@ const S = {
   undo: [],
   redo: [],
   dirty: false,
-  layers: { ai: true, roads: true, objects: true, walls: true, oob: true, grid: true, labels: true },
+  layers: { relief: true, ai: true, roads: true, objects: true, walls: true, oob: true, grid: false, labels: true },
   tool: { ok: false },
   group: "building",
 };
@@ -43,24 +43,33 @@ function rodrigues(v, k, th) {
 function axisOf(o) { const it = S.byName.get(o.bp); return it && it.axis != null ? it.axis : 0; }
 // a tilted object (a ramp): yaw, then pitched along its long axis (the planner's way: Rodrigues about
 // the horizontal axis across it), so its far end rises by pitch degrees
-function setPose(o, yaw, pitch) {
+// then rolled about that axis by roll degrees: its +side edge (right of the axis) rises (terrain fit, 02.12)
+function setPose(o, yaw, pitch, roll) {
   o.yaw = norm(yaw);
-  if (!pitch) { delete o.rot; delete o.pitch; return; }
-  o.pitch = pitch;
-  const a = o.yaw * D2R, c = Math.cos(a), s = Math.sin(a);
-  const R = { r: [c, 0, -s], u: [0, 1, 0], f: [s, 0, c] };
-  const h = (o.yaw + axisOf(o)) * D2R, dw = [Math.sin(h), 0, Math.cos(h)];
+  pitch = pitch || 0; roll = roll || 0;
+  if (!pitch && !roll) { delete o.rot; delete o.pitch; delete o.roll; return; }
+  o.pitch = r3(pitch); o.roll = r3(roll);
+  o.rot = tilted(o.yaw, axisOf(o), pitch, roll);
+}
+function tilted(yaw, axis, pitch, roll) {
+  const a = yaw * D2R, c = Math.cos(a), s = Math.sin(a);
+  let B = [[c, 0, -s], [0, 1, 0], [s, 0, c]];
+  const h = (yaw + axis) * D2R, dw = [Math.sin(h), 0, Math.cos(h)];
   let k = cross(dw, [0, 1, 0]); const n = Math.hypot(...k); k = k.map((v) => v / n);
-  const th = pitch * D2R;
-  o.rot = [...rodrigues(R.r, k, th), ...rodrigues(R.u, k, th), ...rodrigues(R.f, k, th)];
+  B = B.map((v) => rodrigues(v, k, pitch * D2R));
+  const v = rodrigues(dw, k, pitch * D2R);                     // the long axis, pitched
+  B = B.map((w) => rodrigues(w, v, roll * D2R));
+  return [...B[0], ...B[1], ...B[2]];
 }
 function poseOf(o) {
-  if (!o.rot) return { yaw: o.yaw || 0, pitch: 0 };
+  if (!o.rot) return { yaw: o.yaw || 0, pitch: 0, roll: 0 };
   const b = basis(o), h = axisOf(o) * D2R;
   const v = [0, 1, 2].map((i) => Math.sin(h) * b.r[i] + Math.cos(h) * b.f[i]);
   const pitch = Math.asin(Math.max(-1, Math.min(1, v[1]))) / D2R;
-  const yaw = Math.atan2(v[0], v[2]) / D2R - axisOf(o);
-  return { yaw: norm(yaw), pitch: Math.abs(pitch) < 1e-4 ? 0 : pitch };
+  const yaw = norm(Math.atan2(v[0], v[2]) / D2R - axisOf(o));
+  const u0 = tilted(yaw, axisOf(o), pitch, 0).slice(3, 6);
+  const roll = Math.atan2(dot(cross(u0, b.u), v), dot(u0, b.u)) / D2R;
+  return { yaw, pitch: Math.abs(pitch) < 1e-4 ? 0 : pitch, roll: Math.abs(roll) < 1e-4 ? 0 : roll };
 }
 function norm(a) { a = ((a + 180) % 360 + 360) % 360 - 180; return Math.round(a * 1000) / 1000; }
 function outlineLocal(o) {
@@ -162,6 +171,12 @@ async function loadData() {
   const n = t.length / 6, hx = new Float32Array(n), hz = new Float32Array(n);
   for (let i = 0; i < n; i++) { hx[i] = (t[6 * i] + t[6 * i + 2] + t[6 * i + 4]) / 3; hz[i] = (t[6 * i + 1] + t[6 * i + 3] + t[6 * i + 5]) / 3; }
   S.heights = { hx, hz, hy: roads.y };
+  // the terrain (scripts/terrain.py): the relief under the map, the 8 m grid for quick heights - in the
+  // background, so the project opens at once (8 MB)
+  const img = new Image();
+  img.onload = () => { S.relief = img; draw(); };
+  img.src = "/api/relief";
+  fetch("/api/terrain8").then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => { if (b) S.t8 = new Uint16Array(b); }).catch(() => {});
   for (const a of areas) {
     const wp = new Path2D(), ob = new Path2D();
     for (const w of a.walls) { const p = w.p; wp.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) wp.lineTo(p[i], p[i + 1]); }
@@ -169,7 +184,19 @@ async function loadData() {
     a._walls = wp; a._oob = ob;
   }
 }
+// the terrain's height from the 8 m grid (bilinear); null outside it
+function terrainAt(x, z) {
+  const g = S.t8; if (!g) return null;
+  const fx = (x + 8192) / 8, fz = (z + 8192) / 8, c = Math.floor(fx), r = Math.floor(fz);
+  if (c < 0 || r < 0 || c >= 2047 || r >= 2047) return null;
+  const i = r * 2048 + c, a = g[i], b = g[i + 1], d = g[i + 2048], e = g[i + 2049];
+  if (!a || !b || !d || !e) return null;
+  const tx = fx - c, tz = fz - r;
+  return ((a * (1 - tx) + b * tx) * (1 - tz) + (d * (1 - tx) + e * tx) * tz) / 32;
+}
 function heightAt(x, z) {
+  const t = terrainAt(x, z);
+  if (t !== null) return { y: t, from: "terrain" };
   const h = S.heights;
   let best = 1e18, y = null;
   if (h) for (let i = 0; i < h.hx.length; i++) {
@@ -190,6 +217,10 @@ function render() {
   ctx.fillStyle = "#0B1428"; ctx.fillRect(0, 0, W, H);
   const v = S.view, px = 1 / v.s;
   worldTransform();
+  if (S.layers.relief && S.relief) {                // 2048 px at 8 m, north up: image (u, v) = world (-8192 + 8u, 8192 - 8v)
+    ctx.save(); ctx.translate(-8192, 8192); ctx.scale(8, -8); ctx.imageSmoothingEnabled = v.s < 1;
+    ctx.drawImage(S.relief, 0, 0); ctx.restore();
+  }
   if (S.layers.grid) drawGrid(px);
   if (S.layers.ai && S.paths.aiOn) {
     ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -338,7 +369,7 @@ async function openProject(id) {
   S.project = await getJSON(`/api/project/${id}`);
   S.project.open = Object.assign({ walls: [], oob: [], streaming: false, drivable: false }, S.project.open || {});
   S.project.objects = S.project.objects || [];
-  for (const o of S.project.objects) if (o.rot && o.pitch == null) { const p = poseOf(o); o.yaw = p.yaw; o.pitch = p.pitch; }
+  for (const o of S.project.objects) if (o.rot && (o.pitch == null || o.roll == null)) { const p = poseOf(o); o.yaw = p.yaw; o.pitch = r3(p.pitch); o.roll = r3(p.roll); }
   S.projectId = id; localStorage.setItem("tme.project", id);
   S.sel.clear(); S.undo = []; S.redo = []; setDirty(false);
   $("projName").value = S.project.name || ""; $("projVersion").value = S.project.version || "0.1";
@@ -364,7 +395,7 @@ function collect() {
   p.description = $("projDesc").value; p.extra = $("extraLines").value.split("\n").map((l) => l.trim()).filter(Boolean);
   p.open.streaming = $("optStreaming").checked; p.open.drivable = $("optDrivable").checked;
   const out = JSON.parse(JSON.stringify(p));
-  for (const o of out.objects) { if (!o.pitch) { delete o.pitch; delete o.rot; } }
+  for (const o of out.objects) { if (!o.pitch && !o.roll) { delete o.pitch; delete o.roll; delete o.rot; } }
   return out;
 }
 async function save(quiet) {
@@ -392,6 +423,7 @@ function place(x, z) {
   S.project.objects.push(o);
   S.sel = new Set([S.project.objects.length - 1]);
   refreshAll();
+  if ($("autoFit").checked) fitObjects([o], true);
 }
 function r3(v) { return Math.round(v * 1000) / 1000; }
 function selected() { return [...S.sel].map((i) => S.project.objects[i]); }
@@ -403,7 +435,7 @@ function rotateSel(delta) {
   const a = delta * D2R, c = Math.cos(a), s = Math.sin(a);
   for (const o of objs) {
     if (objs.length > 1) { const dx = o.x - cx, dz = o.z - cz; o.x = r3(cx + dx * c + dz * s); o.z = r3(cz - dx * s + dz * c); }
-    setPose(o, (o.yaw || 0) + delta, o.pitch || 0);
+    setPose(o, (o.yaw || 0) + delta, o.pitch || 0, o.roll || 0);
   }
   refreshAll();
 }
@@ -418,10 +450,47 @@ function duplicateSel() {
   for (const o of objs) { const c = JSON.parse(JSON.stringify(o)); c.x = r3(c.x + 8); c.z = r3(c.z - 8); S.project.objects.push(c); }
   S.sel = new Set(objs.map((o, k) => start + k)); refreshAll();
 }
-function groundSel() {
-  const objs = selected(); if (!objs.length) return; pushUndo();
-  for (const o of objs) { const h = heightAt(o.x, o.z), it = S.byName.get(o.bp) || {}; o.y = r3(o.layer === "roads" ? h.y + 0.3 - (it.midY || 0) : h.y - 0.1); }
-  refreshAll(); toast("Height from the map (the nearest road or object)");
+function groundSel() { const objs = selected(); if (objs.length) { pushUndo(); fitObjects(objs, false); } }
+// Fit to terrain (02.12): the 2 m terrain under each object. A road part: its middle 0.3 m over the ground
+// (over the grass and stones), pitched to the heights at its ends and rolled to those at its sides, less
+// its own slope and bank (a sloped part is not tilted twice). A building: on the lowest ground under it.
+async function fitObjects(objs, quiet) {
+  const pts = [], jobs = [];
+  for (const o of objs) {
+    const it = S.byName.get(o.bp) || {}, flat = { bp: o.bp, x: o.x, z: o.z, yaw: o.yaw || 0 }, P = footprint(flat), [cx, cz] = center(P);
+    if (o.layer === "roads") {
+      const a = ((o.yaw || 0) + (it.axis || 0)) * D2R, d = [Math.sin(a), Math.cos(a)], sd = [Math.cos(a), -Math.sin(a)];
+      const L = (it.length || 100) * 0.45, Wd = (it.width || 15) * 0.4;
+      jobs.push({ o, it, road: true, at: pts.length, L, Wd, cx, cz });
+      pts.push([cx, cz], [cx - d[0] * L, cz - d[1] * L], [cx + d[0] * L, cz + d[1] * L], [cx - sd[0] * Wd, cz - sd[1] * Wd], [cx + sd[0] * Wd, cz + sd[1] * Wd]);
+    } else {
+      jobs.push({ o, it, road: false, at: pts.length, n: P.length + 1 });
+      pts.push([cx, cz], ...P);
+    }
+  }
+  let h;
+  try { h = (await getJSON("/api/heights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pts) })).h; }
+  catch (e) { toast("No terrain heights: run scripts\\terrain.py (" + e.message + ")", true); return; }
+  let missed = 0;
+  for (const j of jobs) {
+    const o = j.o, it = j.it;
+    if (j.road) {
+      const [hc, h1, h2, s1, s2] = h.slice(j.at, j.at + 5);
+      if ([hc, h1, h2, s1, s2].some((v) => v == null)) { missed++; continue; }
+      const pitch = Math.atan2(h2 - h1, 2 * j.L) / D2R - (it.slope || 0), roll = Math.atan2(s2 - s1, 2 * j.Wd) / D2R - (it.bank || 0);
+      setPose(o, o.yaw || 0, Math.abs(pitch) < 0.05 ? 0 : pitch, Math.abs(roll) < 0.05 ? 0 : roll);
+      // the part's middle point (its outline's centre, at its mean height) lands 0.3 m over the terrain
+      const b = basis(o), [lx, lz] = center(outlineLocal(o)), my = it.midY || 0;
+      const off = [0, 1, 2].map((i) => lx * b.r[i] + my * b.u[i] + lz * b.f[i]);
+      o.y = r3(hc + 0.3 - off[1]);
+    } else {
+      const v = h.slice(j.at, j.at + j.n).filter((x) => x != null);
+      if (!v.length) { missed++; continue; }
+      o.y = r3(Math.min(...v) - 0.1);
+    }
+  }
+  refreshAll();
+  if (!quiet) toast(missed ? `Fitted to the terrain; ${missed} had no terrain under them` : "Fitted to the terrain");
 }
 function hit(wx, wz) {
   const objs = S.project.objects;
@@ -485,7 +554,7 @@ window.addEventListener("mousemove", (e) => {
   } else if (d && d.kind === "box") { d.x1 = x; d.y1 = y; }
   if (S.mouse.inside && !d) {
     const h = heightAt(S.mouse.wx, S.mouse.wz);
-    $("hudY").textContent = `y≈${h.y.toFixed(1)} (${h.from})`;
+    $("hudY").textContent = h.from === "terrain" ? `ground ${h.y.toFixed(1)} m` : `y≈${h.y.toFixed(1)} (${h.from})`;
   }
   draw();
 });
@@ -589,7 +658,7 @@ function renderAreas() {
   }
 }
 function renderLayerToggles() {
-  const names = { ai: "AI roads (the whole county)", roads: "R18 road meshes", objects: "R18 objects", walls: "invisible walls", oob: "area bounds (out of bounds)", grid: "grid", labels: "building names" };
+  const names = { relief: "terrain relief", ai: "AI roads (the whole county)", roads: "R18 road meshes", objects: "R18 objects", walls: "invisible walls", oob: "area bounds (out of bounds)", grid: "grid", labels: "building names" };
   const box = $("layerToggles"); box.innerHTML = "<h3>Show on the map</h3>";
   for (const k of Object.keys(names)) {
     const l = document.createElement("label"); l.className = "check";
@@ -607,8 +676,8 @@ function refreshInspector() {
     $("inspName").textContent = it ? short(it.id) : o.bp.split("/").pop();
     $("inspPath").textContent = o.bp + (it && it.status === "farview" ? " — DZ2/DZ3: vanishes up close, its collision stays" : "")
       + (it && it.status === "untested" ? " — from another sublevel: test it alone" : "");
-    for (const [id, v] of [["fX", o.x], ["fY", o.y], ["fZ", o.z], ["fYaw", o.yaw || 0], ["fPitch", o.pitch || 0]])
-      if (document.activeElement !== $(id)) $(id).value = (+v).toFixed(id === "fYaw" || id === "fPitch" ? 1 : 2);
+    for (const [id, v] of [["fX", o.x], ["fY", o.y], ["fZ", o.z], ["fYaw", o.yaw || 0], ["fPitch", o.pitch || 0], ["fRoll", o.roll || 0]])
+      if (document.activeElement !== $(id)) $(id).value = (+v).toFixed(/Yaw|Pitch|Roll/.test(id) ? 1 : 2);
     $("fLayer").value = o.layer === "roads" ? "roads" : "static";
   }
   if (objs.length > 1) $("inspCount").textContent = objs.length;
@@ -645,8 +714,9 @@ function onField(id, fn) { $(id).addEventListener("change", () => { const objs =
 onField("fX", (o, v) => { if (isFinite(v)) o.x = r3(v); });
 onField("fY", (o, v) => { if (isFinite(v)) o.y = r3(v); });
 onField("fZ", (o, v) => { if (isFinite(v)) o.z = r3(v); });
-onField("fYaw", (o, v) => { if (isFinite(v)) setPose(o, v, o.pitch || 0); });
-onField("fPitch", (o, v) => { if (isFinite(v)) setPose(o, o.yaw || 0, Math.max(-30, Math.min(30, v))); });
+onField("fYaw", (o, v) => { if (isFinite(v)) setPose(o, v, o.pitch || 0, o.roll || 0); });
+onField("fPitch", (o, v) => { if (isFinite(v)) setPose(o, o.yaw || 0, Math.max(-30, Math.min(30, v)), o.roll || 0); });
+onField("fRoll", (o, v) => { if (isFinite(v)) setPose(o, o.yaw || 0, o.pitch || 0, Math.max(-30, Math.min(30, v))); });
 $("fLayer").addEventListener("change", () => { const objs = selected(); if (objs.length !== 1) return; pushUndo(); objs[0].layer = $("fLayer").value; refreshAll(); });
 $("bRotL").onclick = $("bRotLm").onclick = () => rotateSel(-rotStep());
 $("bRotR").onclick = $("bRotRm").onclick = () => rotateSel(rotStep());

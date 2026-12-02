@@ -67,6 +67,7 @@
         <h3>Grid and snapping</h3>
         <label class="check"><input type="checkbox" id="snapGrid"><span>snap to a grid of <input id="snapStep" class="num small" value="1"> m</span></label>
         <label class="check"><input type="checkbox" id="snapRot" checked><span>turn in steps of <input id="rotStep" class="num small" value="15">°</span></label>
+        <label class="check"><input type="checkbox" id="autoFit" checked><span>fit to the terrain when placing<br><small>roads: height, pitch, roll; buildings: onto the ground</small></span></label>
       </div>
       <div class="group">
         <h3>Shortcuts</h3>
@@ -128,12 +129,13 @@
         </div>
         <div class="grid4" id="pitchRow">
           <label>pitch °<input id="fPitch" class="num" title="Tilts a road piece along its length: a ramp"></label>
+          <label>roll °<input id="fRoll" class="num" title="Tilts a road piece across: its right edge up"></label>
           <label>layer<select id="fLayer"><option value="static">buildings</option><option value="roads">roads</option></select></label>
         </div>
         <div class="row">
           <button id="bRotL" class="ghost" title="Q">⟲ 15°</button>
           <button id="bRotR" class="ghost" title="E">⟳ 15°</button>
-          <button id="bGround" class="ghost" title="The height of the nearest road or object">y from map</button>
+          <button id="bGround" title="Height, pitch and roll from the terrain under it">Fit to terrain</button>
         </div>
       </div>
       <div id="inspMany" hidden>
@@ -141,7 +143,7 @@
         <div class="row">
           <button id="bRotLm" class="ghost">⟲ 15°</button>
           <button id="bRotRm" class="ghost">⟳ 15°</button>
-          <button id="bGroundm" class="ghost">y from map</button>
+          <button id="bGroundm" title="Each one onto the terrain under it">Fit to terrain</button>
         </div>
       </div>
       <div class="row" id="inspActions" hidden>
