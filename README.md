@@ -15,18 +15,20 @@ your Frosty install is changed: the editor writes mods, Frosty Mod Manager appli
 
 ## Using it
 
-- **Obiekty**: the catalog - the game's 375 buildings (326 of them tested in game: 325 work,
-  `docs/showroom-results.md`), road pieces, trees. Pick one, click on the map to put it down (again and again), `Q`/`E` turn it, `Esc` stops.
-  Far-view buildings (DZ2/DZ3, "widma": they vanish up close and leave their collision) are hidden unless
-  asked for; the one that crashes the game cannot be placed.
+- **Objects**: the catalog - the game's 375 buildings (326 of them tested in game: 325 work,
+  `docs/showroom-results.md`), R18's 61 road parts (straights, curves, intersections, drawn as their own
+  mesh), trees and props. Pick one, click on the map to put it down (again and again), `Q`/`E` turn it, `Esc` stops.
+  Far-view buildings (DZ2/DZ3: they vanish up close and leave their collision) are hidden unless asked
+  for; the one that crashes the game cannot be placed. Road parts from R18's other sublevels are marked
+  TEST: they are brought into the project's sublevel - try them alone in the game first.
 - On the map: click to select, drag to move, drag on empty ground to select a box, right mouse to pan,
   wheel to zoom, `Shift`+wheel to turn by 1 degree, `Ctrl+D` duplicate, `Del` delete, `Ctrl+Z` undo.
-- The inspector: x, y (height), z, turn, and for road pieces the pitch (a ramp). "y z mapy" takes the
+- The inspector: x, y (height), z, turn, and for road pieces the pitch (a ramp). "y from map" takes the
   height from the nearest road or object.
-- **Obszary**: per area, take out its invisible walls and/or its out-of-bounds rule; for the whole map,
+- **Areas**: per area, take out its invisible walls and/or its out-of-bounds rule; for the whole map,
   switch the roads' streaming off (the bypass of the out-of-bounds softlock) and make non-drivable
   surfaces drivable. Walls are red on the map, bounds orange, opened ones green.
-- **Zbuduj moda**: saves, writes the plan (`mods/<name>_v<version>.txt`), runs RoadTool, puts
+- **Build mod**: saves, writes the plan (`mods/<name>_v<version>.txt`), runs RoadTool, puts
   `<name> v<version>.fbmod` in `mods/` and in Downloads, and raises the version for the next build
   (Frosty applies a mod again only under a new name or version).
 - Everyone in a session needs the same map mod and version.
@@ -37,7 +39,7 @@ your Frosty install is changed: the editor writes mods, Frosty Mod Manager appli
 |---|---|
 | `editor/server.py` | the local server (127.0.0.1 only, standard library) |
 | `editor/project.py` | project -> plan -> RoadTool -> `.fbmod` (also from the command line) |
-| `editor/web/` | the editor page |
+| `editor/web/` | the editor page (TurboRivals' look: the launcher's colours, Rajdhani and Share Tech Mono under the OFL, `fonts/`) |
 | `tool/RoadTool.cs`, `tool/build.ps1` | the FrostySdk tool: reads the game, writes the mods, inspects other mods (`moddiff`) |
 | `projects/` | the maps (JSON); `dust_lake_city.json` is Dust Lake City 1.9 |
 | `data/` | what was taken from the game: buildings and their boxes, R18 objects and walls; `data/editor/` the editor's map data (`scripts/make_editor_data.py`); `data/game/` raw game files (not in git) |
