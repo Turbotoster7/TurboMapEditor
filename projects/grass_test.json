@@ -1,8 +1,8 @@
 {
  "format": 1,
  "name": "TurboRivals grass test",
- "version": "0.1",
- "description": "A test: three road parts on the dry lake bed by the R18 lake road, 0.1 m over the ground, and the ground under them repainted - is the grass gone? Test it alone (no other map mod).",
+ "version": "0.2",
+ "description": "Test 0.2: three road parts on the R18 lake bed, the ground under them copied from under the game's road (both chunks), and a 3 m test mound at (-3690, 2860): is the grass gone, is the mound there? Test it alone.",
  "area": "r18_sl4",
  "layers": {
   "static": "levels/hp2/r18_sl4/layer2_r18_sl4_dz1_static",
@@ -46,5 +46,13 @@
    "yaw": 90.468,
    "layer": "roads"
   }
+ ],
+ "testMound": [
+  [
+   -3690.0,
+   2860.0,
+   15.0,
+   3.0
+  ]
  ]
 }
