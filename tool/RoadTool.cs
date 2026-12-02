@@ -482,6 +482,24 @@ static class Program
             }
             return 0;
         }
+        if (mode == "chunksave")                             // (02.12, the terrain) many chunks: a file of ids, one a line -> outdir/<id>.bin
+        {
+            int n = 0, missing = 0; long bytes = 0;
+            Directory.CreateDirectory(args[2]);
+            foreach (string line in File.ReadAllLines(args[1]))
+            {
+                string id = line.Trim();
+                if (id.Length == 0) continue;
+                ChunkAssetEntry c = Am.GetChunkEntry(new Guid(id));
+                if (c == null) { missing++; continue; }
+                string path = Path.Combine(args[2], id + ".bin");
+                if (File.Exists(path)) { n++; continue; }
+                try { using (Stream s = Am.GetChunk(c)) using (var o = File.Create(path)) { s.CopyTo(o); bytes += o.Length; } n++; }
+                catch (Exception ex) { Console.WriteLine("  ! " + id + ": " + ex.Message); }
+            }
+            Console.WriteLine(n + " chunks saved (" + bytes / 1048576 + " MB), " + missing + " not in the game's catalog");
+            return 0;
+        }
         if (mode == "chunkget")                              // a chunk's bytes to a file
         {
             ChunkAssetEntry c = Am.GetChunkEntry(new Guid(args[1]));
