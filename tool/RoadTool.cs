@@ -66,6 +66,7 @@ static class Program
         if (mode == "layer") return Layer(args[1]);
         if (mode == "ids") return Ids(args[1]);
         if (mode == "check") return Check(args[1]);
+        if (mode == "moddiff") return ModDiff(args[1], args.Length > 2 ? args[2] : "");   // (02.12) what another mod changes, against the game
         if (mode == "find") return Find(args[1]);
         if (mode == "objs") return Objs(args[1], args.Length > 2 ? int.Parse(args[2]) : 40);
         if (mode == "meshtris") return MeshTris(args[1], args[2]);
@@ -1848,6 +1849,167 @@ static class Program
             }
         }
         return 0;
+    }
+
+    // (02.12) another author's mod against the game: each ebx it carries, object by object (by instance
+    // guid) - removed, added, and every property whose value differs, down through structs and lists
+    static int ModDiff(string modPath, string filter)
+    {
+        using (var fs = new FileStream(modPath, FileMode.Open, FileAccess.Read))
+        {
+            var reader = new Frosty.Core.IO.FrostyModReader(fs);
+            if (!reader.IsValid) { Console.WriteLine("NOT a valid Frosty mod"); return 1; }
+            var details = reader.ReadModDetails();
+            Console.WriteLine("mod: " + details.Title + " by " + details.Author + " " + details.Version);
+            foreach (var res in reader.ReadResources())
+            {
+                string type = res.Type.ToString();
+                if (type == "Embedded" || type == "Bundle") continue;
+                if (filter != "" && res.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (type != "Ebx") { Console.WriteLine("== " + type + " " + res.Name + " size " + res.Size); continue; }
+                EbxAssetEntry entry = Am.GetEbxEntry(res.Name);
+                byte[] raw = reader.GetResourceData(res);
+                EbxAsset mod;
+                using (Stream ebx = Rm.GetResourceData(raw)) mod = EbxReader.CreateProjectReader(ebx).ReadAsset<EbxAsset>();
+                if (entry == null)
+                {
+                    Console.WriteLine("== NEW ebx " + res.Name + " (" + mod.RootObject.GetType().Name + ", " + mod.Objects.Count() + " objects)");
+                    foreach (object o in mod.Objects) Console.WriteLine("    + " + Describe(o));
+                    continue;
+                }
+                EbxAsset orig = Am.GetEbx(entry, false);
+                Console.WriteLine("== " + res.Name + " (" + orig.RootObject.GetType().Name + ")");
+                var a = new Dictionary<string, object>();
+                foreach (object o in orig.Objects) a[((dynamic)o).GetInstanceGuid().ToString()] = o;
+                var b = new Dictionary<string, object>();
+                foreach (object o in mod.Objects) b[((dynamic)o).GetInstanceGuid().ToString()] = o;
+                foreach (var kv in a) if (!b.ContainsKey(kv.Key)) Console.WriteLine("    - " + Describe(kv.Value) + Named(kv.Value));
+                foreach (var kv in b) if (!a.ContainsKey(kv.Key))
+                {
+                    Console.WriteLine("    + " + Describe(kv.Value) + Named(kv.Value));
+                    if (kv.Key.StartsWith("00000000-")) continue;      // a renumbered internal object, not a new one
+                    var lines = new List<string>();
+                    DiffValue(null, kv.Value, "", 0, lines, true);
+                    foreach (string l in lines.Take(25)) Console.WriteLine("        " + l);
+                }
+                // (02.12) static model groups: their members matched by blueprint, not by the renumbered ids
+                var ga = orig.Objects.Where(o => o.GetType().Name == "StaticModelGroupEntityData").ToList();
+                var gb = mod.Objects.Where(o => o.GetType().Name == "StaticModelGroupEntityData").ToList();
+                Func<object, Dictionary<string, object>> members = g =>
+                {
+                    var d = new Dictionary<string, object>();
+                    foreach (object m in (System.Collections.IEnumerable)((dynamic)g).MemberDatas) d[Describe(((dynamic)m).MemberType)] = m;
+                    return d;
+                };
+                for (int gi = 0; gi < ga.Count; gi++)
+                {
+                    var ma = members(ga[gi]);
+                    if (gb.Count == 0) break;
+                    var mb = gb.Select(members).OrderByDescending(d => d.Keys.Count(ma.ContainsKey)).First();
+                    Console.WriteLine("    group " + gi + ": " + ma.Count + " members, in the mod " + mb.Count);
+                    foreach (var kv in ma)
+                    {
+                        object m;
+                        if (!mb.TryGetValue(kv.Key, out m)) { Console.WriteLine("    group " + gi + " member gone: " + kv.Key); continue; }
+                        var lines = new List<string>();
+                        DiffValue(kv.Value, m, "", 0, lines, false);
+                        if (lines.Count > 0) Console.WriteLine("    group " + gi + " member " + kv.Key + ": " + string.Join("; ", lines.Take(12)));
+                    }
+                    foreach (var kv in mb) if (!ma.ContainsKey(kv.Key)) Console.WriteLine("    group " + gi + " member new: " + kv.Key);
+                }
+                foreach (var kv in a)
+                {
+                    object m;
+                    if (!b.TryGetValue(kv.Key, out m)) continue;
+                    var lines = new List<string>();
+                    DiffValue(kv.Value, m, "", 0, lines, true);
+                    if (lines.Count == 0) continue;
+                    Console.WriteLine("    ~ " + Describe(kv.Value) + Named(kv.Value));
+                    foreach (string l in lines.Take(60)) Console.WriteLine("        " + l);
+                    if (lines.Count > 60) Console.WriteLine("        ... " + (lines.Count - 60) + " more");
+                }
+            }
+        }
+        return 0;
+    }
+
+    static string Named(object o)
+    {
+        foreach (string pn in new[] { "Name", "DebugName" })
+        {
+            PropertyInfo p = o.GetType().GetProperty(pn);
+            if (p == null) continue;
+            object v = p.GetValue(o);
+            if (v != null && v.ToString() != "") return " \"" + v + "\"";
+        }
+        return "";
+    }
+
+    static bool IsContainer(object o) { return o != null && o.GetType().GetMethod("GetInstanceGuid") != null; }
+
+    static string Describe(object o)
+    {
+        if (o == null) return "null";
+        if (o is FrostySdk.Ebx.PointerRef)
+        {
+            var pr = (FrostySdk.Ebx.PointerRef)o;
+            if (pr.Type == FrostySdk.IO.PointerRefType.Null) return "null";
+            if (pr.Type == FrostySdk.IO.PointerRefType.Internal) return "->" + Describe(pr.Internal);
+            EbxAssetEntry e = Am.GetEbxEntry(pr.External.FileGuid);
+            return "->[" + (e == null ? pr.External.FileGuid.ToString() : e.Name) + " " + pr.External.ClassGuid + "]";
+        }
+        if (IsContainer(o)) return o.GetType().Name + " " + ((dynamic)o).GetInstanceGuid();
+        return Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    // a value in one line: leaves as they are, structs as {name=value ...}, lists by count and their first items
+    static string Flat(object o)
+    {
+        if (o == null) return "null";
+        if (IsLeaf(o) || IsContainer(o)) return Describe(o);
+        var l = o as System.Collections.IList;
+        if (l != null) return "[" + l.Count + ": " + string.Join(", ", l.Cast<object>().Take(6).Select(Flat)) + (l.Count > 6 ? ", ..." : "") + "]";
+        return "{" + string.Join(" ", o.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.GetIndexParameters().Length == 0).Select(p => { object v; try { v = p.GetValue(o); } catch { v = "?"; } return p.Name + "=" + Flat(v); })) + "}";
+    }
+
+    static bool IsLeaf(object o)
+    {
+        Type t = o.GetType();
+        return t.IsPrimitive || t.IsEnum || o is string || o is Guid || t.Name == "CString" || t.Name == "FileRef"
+            || t.Name == "TypeRef" || t.Name == "ResourceRef" || o is FrostySdk.Ebx.PointerRef || o is decimal;
+    }
+
+    static void DiffValue(object a, object b, string path, int depth, List<string> outp, bool top)
+    {
+        if (a == null && b == null) return;
+        if (a == null && top) { foreach (PropertyInfo p in b.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)) { if (p.GetIndexParameters().Length > 0) continue; object v; try { v = p.GetValue(b); } catch { continue; } outp.Add("." + p.Name + " = " + Flat(v)); } return; }
+        if (a == null || b == null || a.GetType() != b.GetType()) { outp.Add(path + ": " + Describe(a) + " => " + Describe(b)); return; }
+        if (IsLeaf(a)) { string sa = Describe(a), sb = Describe(b); if (sa != sb) outp.Add(path + ": " + sa + " => " + sb); return; }
+        if (!top && IsContainer(a))
+        {
+            string ga = ((dynamic)a).GetInstanceGuid().ToString(), gb = ((dynamic)b).GetInstanceGuid().ToString();
+            if (ga != gb) outp.Add(path + ": " + Describe(a) + " => " + Describe(b));
+            return;
+        }
+        if (depth > 8) return;
+        var la = a as System.Collections.IList;
+        if (la != null)
+        {
+            var lb = (System.Collections.IList)b;
+            int n = Math.Min(la.Count, lb.Count);
+            for (int i = 0; i < n; i++) DiffValue(la[i], lb[i], path + "[" + i + "]", depth + 1, outp, false);
+            for (int i = n; i < la.Count; i++) outp.Add(path + "[" + i + "] removed: " + Describe(la[i]));
+            for (int i = n; i < lb.Count; i++) outp.Add(path + "[" + i + "] added: " + Describe(lb[i]));
+            if (la.Count != lb.Count) outp.Add(path + ": count " + la.Count + " => " + lb.Count);
+            return;
+        }
+        foreach (PropertyInfo p in a.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (p.GetIndexParameters().Length > 0 || !p.CanRead) continue;
+            object va, vb;
+            try { va = p.GetValue(a); vb = p.GetValue(b); } catch { continue; }
+            DiffValue(va, vb, path + "." + p.Name, depth + 1, outp, false);
+        }
     }
 
     static dynamic Vec(float x, float y, float z)
