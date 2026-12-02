@@ -73,6 +73,34 @@ function footprint(o) {
   const b = basis(o);
   return outlineLocal(o).map(([lx, lz]) => [o.x + lx * b.r[0] + lz * b.f[0], o.z + lx * b.r[2] + lz * b.f[2]]);
 }
+// a road part's own triangles, placed: what the game draws (a curve, a junction), not its box
+function meshPath(o) {
+  const t = S.roadShapes && S.roadShapes.get(o.bp);
+  if (!t) return null;
+  const b = basis(o), path = new Path2D();
+  for (let i = 0; i < t.length; i += 6) {
+    for (let k = 0; k < 3; k++) {
+      const lx = t[i + 2 * k], lz = t[i + 2 * k + 1], x = o.x + lx * b.r[0] + lz * b.f[0], z = o.z + lx * b.r[2] + lz * b.f[2];
+      if (k) path.lineTo(x, z); else path.moveTo(x, z);
+    }
+    path.closePath();
+  }
+  return path;
+}
+// the catalog's picture of a road part, north up
+function thumb(cv, it) {
+  const t = S.roadShapes.get(it.name), c = cv.getContext("2d");
+  if (!t) return;
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (let i = 0; i < t.length; i += 2) { x0 = Math.min(x0, t[i]); x1 = Math.max(x1, t[i]); z0 = Math.min(z0, t[i + 1]); z1 = Math.max(z1, t[i + 1]); }
+  const sc = 60 / Math.max(x1 - x0, z1 - z0), ox = 36 - ((x0 + x1) / 2) * sc, oz = 36 + ((z0 + z1) / 2) * sc;
+  c.fillStyle = it.kind === "intersection" ? "#E8A33D" : it.kind === "curve" ? "#67D2E2" : "#8CA9E6";
+  c.beginPath();
+  for (let i = 0; i < t.length; i += 6) {
+    c.moveTo(ox + t[i] * sc, oz - t[i + 1] * sc); c.lineTo(ox + t[i + 2] * sc, oz - t[i + 3] * sc); c.lineTo(ox + t[i + 4] * sc, oz - t[i + 5] * sc); c.closePath();
+  }
+  c.fill();
+}
 function inPoly(x, z, P) {
   let inside = false;
   for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
@@ -107,8 +135,9 @@ async function getJSON(url, opts) {
   return j;
 }
 async function loadData() {
-  const [catalog, ai, roads, objects, areas] = await Promise.all(
-    ["catalog", "ai_roads", "r18_roads", "r18_objects", "areas"].map((n) => getJSON(`/data/${n}.json`)));
+  const [catalog, ai, roads, objects, areas, parts] = await Promise.all(
+    ["catalog", "ai_roads", "r18_roads", "r18_objects", "areas", "road_parts"].map((n) => getJSON(`/data/${n}.json`)));
+  S.roadShapes = new Map(Object.entries(parts));   // a road part's triangles in its own frame (x, z)
   S.catalog = catalog; S.byName = new Map(catalog.map((i) => [i.name, i]));
   S.data = { ai, roads, objects, areas };
   S.areaBy = new Map(areas.map((a) => [a.area, a]));
@@ -147,40 +176,40 @@ function heightAt(x, z) {
     const d = (h.hx[i] - x) ** 2 + (h.hz[i] - z) ** 2;
     if (d < best) { best = d; y = h.hy[i]; }
   }
-  if (y !== null && best < 80 * 80) return { y, from: "droga" };
+  if (y !== null && best < 80 * 80) return { y, from: "road" };
   let bo = 1e18, oy = null;
   for (const o of S.data.objects || []) { const d = (o.x - x) ** 2 + (o.z - z) ** 2; if (d < bo) { bo = d; oy = o.y; } }
-  if (oy !== null && bo < 150 * 150) return { y: oy, from: "obiekt" };
-  return { y: S.project ? S.project.ground || 0 : 0, from: "projekt" };
+  if (oy !== null && bo < 150 * 150) return { y: oy, from: "object" };
+  return { y: S.project ? S.project.ground || 0 : 0, from: "project" };
 }
 
 // ------------------------------------------------------------------ drawing
 function render() {
   pending = false;
   screenTransform();
-  ctx.fillStyle = "#2b2820"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#0B1428"; ctx.fillRect(0, 0, W, H);
   const v = S.view, px = 1 / v.s;
   worldTransform();
   if (S.layers.grid) drawGrid(px);
   if (S.layers.ai && S.paths.aiOn) {
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(120,110,90,.55)"; ctx.lineWidth = Math.max(12, 2.2 * px); ctx.stroke(S.paths.aiOn);
-    ctx.strokeStyle = "rgba(214,205,182,.55)"; ctx.lineWidth = Math.max(1.2 * px, 7); ctx.stroke(S.paths.aiOn);
-    ctx.setLineDash([6 * px, 6 * px]); ctx.strokeStyle = "rgba(190,170,120,.35)"; ctx.lineWidth = 1.2 * px; ctx.stroke(S.paths.aiOff); ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(51,68,110,.75)"; ctx.lineWidth = Math.max(12, 2.2 * px); ctx.stroke(S.paths.aiOn);
+    ctx.strokeStyle = "rgba(140,169,230,.55)"; ctx.lineWidth = Math.max(1.2 * px, 7); ctx.stroke(S.paths.aiOn);
+    ctx.setLineDash([6 * px, 6 * px]); ctx.strokeStyle = "rgba(131,145,173,.35)"; ctx.lineWidth = 1.2 * px; ctx.stroke(S.paths.aiOff); ctx.setLineDash([]);
   }
-  if (S.layers.roads && S.paths.roads && v.s > 0.08) { ctx.fillStyle = "#4a4d52"; ctx.fill(S.paths.roads); }
+  if (S.layers.roads && S.paths.roads && v.s > 0.08) { ctx.fillStyle = "#2A3A5E"; ctx.fill(S.paths.roads); }
   if (S.layers.objects && S.paths.objects && v.s > 0.12) {
-    ctx.fillStyle = "rgba(150,140,120,.35)"; ctx.fill(S.paths.objects);
-    ctx.strokeStyle = "rgba(200,190,170,.45)"; ctx.lineWidth = px; ctx.stroke(S.paths.objects);
+    ctx.fillStyle = "rgba(90,106,146,.28)"; ctx.fill(S.paths.objects);
+    ctx.strokeStyle = "rgba(131,145,173,.55)"; ctx.lineWidth = px; ctx.stroke(S.paths.objects);
   }
   drawAreas(px);
   drawProject(px);
   drawGhost(px);
   screenTransform();
   if (S.drag && S.drag.kind === "box") {
-    const d = S.drag; ctx.strokeStyle = "#ffcf70"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1;
+    const d = S.drag; ctx.strokeStyle = "#9BE4EF"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1;
     ctx.strokeRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0); ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(242,163,58,.08)"; ctx.fillRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0);
+    ctx.fillStyle = "rgba(103,210,226,.08)"; ctx.fillRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0);
   }
   if (S.layers.labels) drawLabels();
   drawScale();
@@ -190,7 +219,7 @@ function drawGrid(px) {
   const v = S.view, [x0, z1] = toWorld(0, 0), [x1, z0] = toWorld(W, H);
   const steps = [10, 50, 100, 500, 1000, 5000];
   const step = steps.find((s) => s * v.s > 60) || 5000;
-  ctx.lineWidth = px; ctx.strokeStyle = "rgba(255,255,255,.05)";
+  ctx.lineWidth = px; ctx.strokeStyle = "rgba(103,210,226,.06)";
   ctx.beginPath();
   for (let x = Math.floor(x0 / step) * step; x < x1; x += step) { ctx.moveTo(x, z0); ctx.lineTo(x, z1); }
   for (let z = Math.floor(z0 / step) * step; z < z1; z += step) { ctx.moveTo(x0, z); ctx.lineTo(x1, z); }
@@ -202,26 +231,26 @@ function drawAreas(px) {
   for (const a of S.data.areas) {
     if (S.layers.oob && a.oobShapes.length) {
       ctx.lineWidth = 2 * px; ctx.setLineDash([10 * px, 6 * px]);
-      ctx.strokeStyle = oob.has(a.area) ? "rgba(95,207,138,.8)" : "rgba(242,163,58,.75)";
+      ctx.strokeStyle = oob.has(a.area) ? "rgba(76,203,138,.85)" : "rgba(232,163,61,.8)";
       ctx.stroke(a._oob); ctx.setLineDash([]);
     }
     if (S.layers.walls && a.walls.length) {
       ctx.lineWidth = Math.max(2.5 * px, 0.8);
-      ctx.strokeStyle = walls.has(a.area) ? "rgba(95,207,138,.9)" : "rgba(239,91,91,.9)";
+      ctx.strokeStyle = walls.has(a.area) ? "rgba(76,203,138,.9)" : "rgba(239,127,110,.95)";
       ctx.stroke(a._walls);
     }
   }
   if (S.hoverArea && S.hoverArea.box) {
-    const b = S.hoverArea.box; ctx.strokeStyle = "rgba(111,168,220,.9)"; ctx.lineWidth = 2 * px;
+    const b = S.hoverArea.box; ctx.strokeStyle = "rgba(103,210,226,.9)"; ctx.lineWidth = 2 * px;
     ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
   }
 }
-const COLORS = { building: ["#d9a55b", "#f2c27c"], road: ["#5b6a7d", "#8ea3bd"], tree: ["#5f9b5f", "#88c488"], prop: ["#9b7fb8", "#c3a6e0"] };
+const COLORS = { building: ["#67D2E2", "#9BE4EF"], road: ["#3B5585", "#8CA9E6"], tree: ["#4CCB8A", "#8BE3B4"], prop: ["#E8A33D", "#F2C47A"] };
 function colorOf(o) {
   const it = S.byName.get(o.bp);
-  if (!it) return ["#888", "#bbb"];
-  if (it.status === "blocked") return ["#c0392b", "#ff6b5b"];
-  if (it.status === "farview") return ["#8e5bbf", "#c59af0"];
+  if (!it) return ["#5A6A92", "#A6B3CB"];
+  if (it.status === "blocked") return ["#EF7F6E", "#F6ABA0"];
+  if (it.status === "farview") return ["#B4A2F2", "#D3C8F8"];
   return COLORS[it.group] || COLORS.prop;
 }
 function drawProject(px) {
@@ -231,13 +260,15 @@ function drawProject(px) {
   const order = objs.map((o, i) => i).sort((a, b) => (objs[a].layer === "roads" ? 0 : 1) - (objs[b].layer === "roads" ? 0 : 1));
   for (const i of order) {
     const o = objs[i], P = footprint(o), [fill, line] = colorOf(o), sel = S.sel.has(i);
+    const mesh = meshPath(o);
+    if (mesh) { ctx.globalAlpha = 0.9; ctx.fillStyle = fill; ctx.fill(mesh); ctx.globalAlpha = 1; }
     ctx.beginPath(); ctx.moveTo(...P[0]); for (let k = 1; k < P.length; k++) ctx.lineTo(...P[k]); ctx.closePath();
-    ctx.globalAlpha = o.layer === "roads" ? 0.85 : 0.75; ctx.fillStyle = fill; ctx.fill(); ctx.globalAlpha = 1;
-    ctx.lineWidth = (sel ? 2.5 : 1) * px; ctx.strokeStyle = sel ? "#ffffff" : line; ctx.stroke();
+    if (!mesh) { ctx.globalAlpha = 0.72; ctx.fillStyle = fill; ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.lineWidth = (sel ? 2.5 : 1) * px; ctx.strokeStyle = sel ? "#ffffff" : mesh ? "rgba(140,169,230,.35)" : line; ctx.stroke();
     if (S.view.s > 0.6) {               // the front: a short tick from the middle along forward
       const b = basis(o), [cx, cz] = center(P), len = Math.min(6, 30 * px * 2);
       ctx.beginPath(); ctx.moveTo(cx, cz); ctx.lineTo(cx + b.f[0] * len, cz + b.f[2] * len);
-      ctx.lineWidth = 1.5 * px; ctx.strokeStyle = sel ? "#fff" : "rgba(0,0,0,.45)"; ctx.stroke();
+      ctx.lineWidth = 1.5 * px; ctx.strokeStyle = sel ? "#fff" : "rgba(4,18,26,.6)"; ctx.stroke();
     }
   }
 }
@@ -245,10 +276,11 @@ function drawGhost(px) {
   if (!S.placing || !S.mouse.inside) return;
   const [x, z] = snapXZ(S.mouse.wx, S.mouse.wz);
   const g = { bp: S.placing.name, x, z, yaw: S.ghostYaw };
-  const P = footprint(g);
+  const P = footprint(g), mesh = meshPath(g);
+  if (mesh) { ctx.fillStyle = "rgba(103,210,226,.45)"; ctx.fill(mesh); }
   ctx.beginPath(); ctx.moveTo(...P[0]); for (let k = 1; k < P.length; k++) ctx.lineTo(...P[k]); ctx.closePath();
-  ctx.fillStyle = "rgba(242,163,58,.35)"; ctx.fill(); ctx.setLineDash([5 * px, 4 * px]);
-  ctx.strokeStyle = "#ffcf70"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+  if (!mesh) { ctx.fillStyle = "rgba(103,210,226,.3)"; ctx.fill(); }
+  ctx.setLineDash([5 * px, 4 * px]); ctx.strokeStyle = "#9BE4EF"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
 }
 function drawLabels() {
   if (!S.project || S.view.s < 1.1) return;
@@ -261,7 +293,7 @@ function drawLabels() {
     const [cx, cz] = center(footprint(o)), [sx, sy] = toScreen(cx, cz);
     if (sx < -50 || sy < -20 || sx > W + 50 || sy > H + 20) return;
     const name = short(it ? it.id : o.bp.split("/").pop());
-    ctx.fillStyle = S.sel.has(i) ? "#fff" : "rgba(20,18,14,.85)"; ctx.fillText(name, sx, sy);
+    ctx.fillStyle = S.sel.has(i) ? "#fff" : "#04121A"; ctx.fillText(name, sx, sy);
   });
 }
 function short(n) {
@@ -271,13 +303,13 @@ function short(n) {
 function drawScale() {
   const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000], m = steps.find((s) => s * S.view.s > 80) || 5000;
   const len = m * S.view.s, x = W - len - 16, y = H - 18;
-  ctx.strokeStyle = "#e6e2d8"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5); ctx.stroke();
-  ctx.fillStyle = "#e6e2d8"; ctx.font = "11px Consolas, monospace"; ctx.textAlign = "center"; ctx.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, x + len / 2, y - 9);
+  ctx.strokeStyle = "#A6B3CB"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5); ctx.stroke();
+  ctx.fillStyle = "#A6B3CB"; ctx.font = "12px 'Share Tech Mono', Consolas, monospace"; ctx.textAlign = "center"; ctx.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, x + len / 2, y - 9);
 }
 function hud() {
   $("hudPos").textContent = `x ${S.mouse.wx.toFixed(1)}  z ${S.mouse.wz.toFixed(1)}`;
   $("hudZoom").textContent = `${S.view.s >= 1 ? S.view.s.toFixed(1) : S.view.s.toFixed(2)} px/m`;
-  $("hudMode").textContent = S.placing ? `stawianie: ${short(S.placing.id)} (Q/E obrót, Esc koniec)` : "";
+  $("hudMode").textContent = S.placing ? `placing: ${short(S.placing.id)} (Q/E turn, Esc stops)` : "";
 }
 
 // ------------------------------------------------------------------ project
@@ -296,13 +328,13 @@ async function loadProjects(select) {
   const list = await getJSON("/api/projects");
   const sel = $("projectSelect"); sel.innerHTML = "";
   for (const p of list) { const o = document.createElement("option"); o.value = p.id; o.textContent = `${p.name} (${p.objects})`; sel.appendChild(o); }
-  const add = document.createElement("option"); add.value = "__new"; add.textContent = "+ nowy projekt…"; sel.appendChild(add);
+  const add = document.createElement("option"); add.value = "__new"; add.textContent = "+ new project…"; sel.appendChild(add);
   const want = select || localStorage.getItem("tme.project") || (list[0] && list[0].id);
   if (want && list.some((p) => p.id === want)) { sel.value = want; await openProject(want); }
   else if (!list.length) await newProject();
 }
 async function openProject(id) {
-  if (S.dirty && !confirm("Niezapisane zmiany przepadną. Otworzyć inny projekt?")) { $("projectSelect").value = S.projectId; return; }
+  if (S.dirty && !confirm("Unsaved changes will be lost. Open another project?")) { $("projectSelect").value = S.projectId; return; }
   S.project = await getJSON(`/api/project/${id}`);
   S.project.open = Object.assign({ walls: [], oob: [], streaming: false, drivable: false }, S.project.open || {});
   S.project.objects = S.project.objects || [];
@@ -315,7 +347,7 @@ async function openProject(id) {
   fit(); refreshAll();
 }
 async function newProject() {
-  const name = prompt("Nazwa nowego moda (np. TurboRivals Desert Town):", "TurboRivals New Map");
+  const name = prompt("The new mod's name (e.g. TurboRivals Desert Town):", "TurboRivals New Map");
   if (!name) { $("projectSelect").value = S.projectId || ""; return; }
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "map";
   const p = {
@@ -338,7 +370,7 @@ function collect() {
 async function save(quiet) {
   if (!S.project) return;
   await getJSON(`/api/project/${S.projectId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collect()) });
-  setDirty(false); if (!quiet) toast("Zapisano");
+  setDirty(false); if (!quiet) toast("Saved");
 }
 
 // ------------------------------------------------------------------ editing
@@ -350,11 +382,13 @@ function snapXZ(x, z) {
 function rotStep() { return $("snapRot").checked ? parseFloat($("rotStep").value) || 15 : 5; }
 function place(x, z) {
   const it = S.placing;
-  if (it.status === "blocked") { toast("Ten budynek wysypuje grę (lista zablokowanych)", true); return; }
+  if (it.status === "blocked") { toast("This building crashes the game (data/blocklist.txt)", true); return; }
   pushUndo();
   [x, z] = snapXZ(x, z);
   const h = heightAt(x, z), road = it.group === "road";
-  const o = { bp: it.name, x: r3(x), y: r3(h.y + (road ? 0.3 : -0.1)), z: r3(z), yaw: norm(S.ghostYaw), layer: road ? "roads" : "static" };
+  // a road part's middle 0.3 m over the ground (over the grass and stones); a building 0.1 m into it
+  const y = road ? h.y + 0.3 - (it.midY || 0) : h.y - 0.1;
+  const o = { bp: it.name, x: r3(x), y: r3(y), z: r3(z), yaw: norm(S.ghostYaw), layer: road ? "roads" : "static" };
   S.project.objects.push(o);
   S.sel = new Set([S.project.objects.length - 1]);
   refreshAll();
@@ -386,8 +420,8 @@ function duplicateSel() {
 }
 function groundSel() {
   const objs = selected(); if (!objs.length) return; pushUndo();
-  for (const o of objs) { const h = heightAt(o.x, o.z); o.y = r3(h.y + (o.layer === "roads" ? 0.3 : -0.1)); }
-  refreshAll(); toast("Wysokość z mapy (najbliższa droga albo obiekt)");
+  for (const o of objs) { const h = heightAt(o.x, o.z), it = S.byName.get(o.bp) || {}; o.y = r3(o.layer === "roads" ? h.y + 0.3 - (it.midY || 0) : h.y - 0.1); }
+  refreshAll(); toast("Height from the map (the nearest road or object)");
 }
 function hit(wx, wz) {
   const objs = S.project.objects;
@@ -510,14 +544,21 @@ function renderCatalog() {
     const el = document.createElement("div");
     el.className = "item" + (S.placing === it ? " on" : "");
     el.title = it.name;
-    const badge = it.status === "farview" ? '<span class="badge farview">widmo</span>' : it.status === "blocked" ? '<span class="badge blocked">crash</span>' : "";
-    el.innerHTML = `<span class="n"></span>${badge || `<span class="s">${size(it)}</span>`}<span class="r"></span>`;
+    const badge = { farview: '<span class="badge farview">far-view</span>', blocked: '<span class="badge blocked">crash</span>',
+      untested: '<span class="badge untested">test</span>' }[it.status] || "";
+    el.innerHTML = `<canvas class="thumb" width="72" height="72"></canvas><span class="n"></span>${badge || `<span class="s">${size(it)}</span>`}<span class="r"></span>`;
     el.querySelector(".n").textContent = short(it.id);
-    el.querySelector(".r").textContent = [it.region, it.zone].filter(Boolean).join(" · ") + (badge ? ` · ${size(it)}` : "");
+    const road = it.group === "road";
+    el.querySelector(".r").textContent = road
+      ? `${it.kind} · ${it.region} · ${it.length} m${it.rise > 0.5 ? ` · rise ${it.rise} m` : ""}`
+      : [it.region, it.zone].filter(Boolean).join(" · ") + (badge ? ` · ${size(it)}` : "");
+    if (it.status === "untested") el.title += "\nFrom another R18 sublevel: brought into this one. Test it alone in the game first.";
+    const th = el.querySelector(".thumb");
+    if (road) thumb(th, it); else th.classList.add("none");
     el.onclick = () => { S.placing = S.placing === it ? null : it; S.sel.clear(); renderCatalog(); refreshInspector(); draw(); };
     list.appendChild(el);
   }
-  if (!items.length) list.innerHTML = '<div class="muted">Nic nie pasuje.</div>';
+  if (!items.length) list.innerHTML = '<div class="muted">Nothing matches.</div>';
 }
 function renderAreas() {
   const q = $("areaSearch").value.trim().toLowerCase(), list = $("areaList"); list.innerHTML = "";
@@ -533,7 +574,7 @@ function renderAreas() {
     row.className = "arow" + (w || o ? " on" : "");
     row.innerHTML = `<span class="an"></span><input type="checkbox" data-k="walls"><input type="checkbox" data-k="oob">`;
     const name = row.querySelector(".an"); name.textContent = a.area;
-    name.title = `ściany: ${a.walls.length} kształtów, ${(a.wallPhysics || []).length} kolizji; OOB: ${(a.oobRules || []).length}`;
+    name.title = `walls: ${a.walls.length} outlines, ${(a.wallPhysics || []).length} colliders; out-of-bounds rules: ${(a.oobRules || []).length}`;
     name.onclick = () => { if (a.box) { S.view.cx = (a.box[0] + a.box[2]) / 2; S.view.cz = (a.box[1] + a.box[3]) / 2; S.view.s = Math.min(W / (a.box[2] - a.box[0] + 200), H / (a.box[3] - a.box[1] + 200)); } S.hoverArea = a; draw(); };
     const [cw, co] = row.querySelectorAll("input");
     cw.checked = w; co.checked = o; cw.disabled = !(a.wallPhysics || []).length && !a.walls.length; co.disabled = !(a.oobRules || []).length;
@@ -548,11 +589,11 @@ function renderAreas() {
   }
 }
 function renderLayerToggles() {
-  const names = { ai: "drogi SI (cała mapa)", roads: "drogi R18 (siatki)", objects: "obiekty R18", walls: "niewidzialne ściany", oob: "granice obszarów (OOB)", grid: "siatka", labels: "nazwy budynków" };
-  const box = $("layerToggles"); box.innerHTML = "<h3>Pokaż na mapie</h3>";
+  const names = { ai: "AI roads (the whole county)", roads: "R18 road meshes", objects: "R18 objects", walls: "invisible walls", oob: "area bounds (out of bounds)", grid: "grid", labels: "building names" };
+  const box = $("layerToggles"); box.innerHTML = "<h3>Show on the map</h3>";
   for (const k of Object.keys(names)) {
     const l = document.createElement("label"); l.className = "check";
-    l.innerHTML = `<input type="checkbox"> ${names[k]}`;
+    l.innerHTML = `<input type="checkbox"><span></span>`; l.querySelector("span").textContent = names[k];
     const c = l.querySelector("input"); c.checked = S.layers[k];
     c.onchange = () => { S.layers[k] = c.checked; localStorage.setItem("tme.layers", JSON.stringify(S.layers)); draw(); };
     box.appendChild(l);
@@ -564,7 +605,8 @@ function refreshInspector() {
   if (one) {
     const o = objs[0], it = S.byName.get(o.bp);
     $("inspName").textContent = it ? short(it.id) : o.bp.split("/").pop();
-    $("inspPath").textContent = o.bp + (it && it.status === "farview" ? "  —  DZ2/DZ3: z bliska znika, kolizja zostaje" : "");
+    $("inspPath").textContent = o.bp + (it && it.status === "farview" ? " — DZ2/DZ3: vanishes up close, its collision stays" : "")
+      + (it && it.status === "untested" ? " — from another sublevel: test it alone" : "");
     for (const [id, v] of [["fX", o.x], ["fY", o.y], ["fZ", o.z], ["fYaw", o.yaw || 0], ["fPitch", o.pitch || 0]])
       if (document.activeElement !== $(id)) $(id).value = (+v).toFixed(id === "fYaw" || id === "fPitch" ? 1 : 2);
     $("fLayer").value = o.layer === "roads" ? "roads" : "static";
@@ -576,16 +618,18 @@ function refreshStats() {
   const objs = S.project.objects, kinds = new Set(objs.map((o) => o.bp));
   const roads = objs.filter((o) => o.layer === "roads").length;
   const far = objs.filter((o) => (S.byName.get(o.bp) || {}).status === "farview").length;
+  const untested = objs.filter((o) => (S.byName.get(o.bp) || {}).status === "untested").length;
   const op = S.project.open, lb = S.project.lastBuild;
   const rows = [
-    ["obiekty", objs.length], ["budynki i inne", objs.length - roads], ["kawałki dróg", roads],
-    ["różne typy", kinds.size, kinds.size > 45 ? "warn" : ""],
-    ["„widma” DZ2/DZ3", far, far ? "warn" : ""],
-    ["podobszar", S.project.area || "—"],
-    ["ściany usunięte", (op.walls || []).length ? op.walls.join(", ") : "—"],
-    ["OOB usunięte", (op.oob || []).length ? op.oob.join(", ") : "—"],
-    ["streaming / nawierzchnie", `${op.streaming ? "wył." : "—"} / ${op.drivable ? "jezdne" : "—"}`],
-    ["ostatni mod", lb ? `v${lb.version}, ${lb.at}` : "—"],
+    ["objects", objs.length], ["buildings and props", objs.length - roads], ["road pieces", roads],
+    ["distinct kinds", kinds.size, kinds.size > 45 ? "warn" : ""],
+    ["far-view (DZ2/DZ3)", far, far ? "warn" : ""],
+    ["untested road parts", untested, untested ? "warn" : ""],
+    ["sublevel", S.project.area || "—"],
+    ["walls removed", (op.walls || []).length ? op.walls.join(", ") : "—"],
+    ["OOB removed", (op.oob || []).length ? op.oob.join(", ") : "—"],
+    ["streaming / surfaces", `${op.streaming ? "off" : "—"} / ${op.drivable ? "drivable" : "—"}`],
+    ["last build", lb ? `v${lb.version}, ${lb.at}` : "—"],
   ];
   $("stats").innerHTML = rows.map(([k, v, c]) => `<span class="k">${k}</span><span class="v ${c || ""}"></span>`).join("");
   [...$("stats").querySelectorAll(".v")].forEach((el, i) => { el.textContent = rows[i][1]; });
@@ -644,7 +688,7 @@ async function showPlan() {
 
 // build
 $("btnBuild").onclick = async () => {
-  if (!S.tool.ok) { toast(`Brak narzędzia: uruchom tool\\build.ps1 (zbuduje ${S.tool.toolPath})`, true); return; }
+  if (!S.tool.ok) { toast(`RoadTool is not built yet: run tool\\build.ps1 (it makes ${S.tool.toolPath})`, true); return; }
   try {
     await save(true);
     await getJSON(`/api/build/${S.projectId}`, { method: "POST" });
@@ -655,12 +699,12 @@ async function pollBuild() {
   const b = await getJSON("/api/build");
   const log = $("buildLog"); log.textContent = b.log.join("\n"); log.scrollTop = log.scrollHeight;
   const st = $("buildState");
-  if (b.running) { st.textContent = "buduję…"; st.className = "chip run"; setTimeout(pollBuild, 1000); return; }
+  if (b.running) { st.textContent = "building…"; st.className = "chip run"; setTimeout(pollBuild, 1000); return; }
   $("btnBuild").disabled = false;
-  if (b.error) { st.textContent = "błąd"; st.className = "chip err"; toast("Budowanie nie wyszło: " + b.error, true); return; }
+  if (b.error) { st.textContent = "failed"; st.className = "chip err"; toast("The build failed: " + b.error, true); return; }
   if (b.result) {
-    st.textContent = `v${b.result.version} gotowy`; st.className = "chip ok";
-    toast(`Gotowe: ${b.result.file.split(/[\\/]/).pop()} jest w Pobranych. Następna wersja: v${b.result.next}`);
+    st.textContent = `v${b.result.version} ready`; st.className = "chip ok";
+    toast(`Done: ${b.result.file.split(/[\\/]/).pop()} is in Downloads. The next build will be v${b.result.next}`);
     const keepSel = new Set(S.sel), view = { ...S.view };
     S.dirty = false; await openProject(S.projectId); S.sel = keepSel; S.view = view; refreshAll();
   }
@@ -672,8 +716,9 @@ async function pollBuild() {
   new ResizeObserver(resize).observe(canvas);
   resize();
   renderLayerToggles();
-  const tab = new URLSearchParams(location.search).get("tab");
+  const q = new URLSearchParams(location.search), tab = q.get("tab"), grp = q.get("group");
   if (tab) { const b = document.querySelector(`.tabs button[data-tab="${tab}"]`); if (b) b.click(); }
+  if (grp) { const b = document.querySelector(`#catChips button[data-g="${grp}"]`); if (b) S.group = grp, document.querySelectorAll("#catChips button").forEach((x) => x.classList.toggle("on", x === b)); }
   try {
     await loadData();
     renderCatalog();
@@ -682,5 +727,5 @@ async function pollBuild() {
     await loadProjects();
     const b = await getJSON("/api/build");
     if (b.running) { $("btnBuild").disabled = true; pollBuild(); }
-  } catch (e) { toast("Nie udało się wczytać danych: " + e.message, true); }
+  } catch (e) { toast("Could not load the map data: " + e.message, true); }
 })();
