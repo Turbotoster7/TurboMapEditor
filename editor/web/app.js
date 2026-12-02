@@ -560,6 +560,7 @@ async function openProject(id) {
   $("projName").value = S.project.name || ""; $("projVersion").value = S.project.version || "0.1";
   $("projDesc").value = S.project.description || ""; $("extraLines").value = (S.project.extra || []).join("\n");
   $("optStreaming").checked = !!S.project.open.streaming; $("optDrivable").checked = !!S.project.open.drivable;
+  $("optGround").checked = !!S.project.clearGrass;
   fit(); refreshAll();
 }
 async function newProject() {
@@ -579,6 +580,7 @@ function collect() {
   p.name = $("projName").value.trim() || p.name; p.version = $("projVersion").value.trim() || p.version;
   p.description = $("projDesc").value; p.extra = $("extraLines").value.split("\n").map((l) => l.trim()).filter(Boolean);
   p.open.streaming = $("optStreaming").checked; p.open.drivable = $("optDrivable").checked;
+  p.clearGrass = $("optGround").checked;
   const out = JSON.parse(JSON.stringify(p));
   for (const o of out.objects) { if (!o.pitch && !o.roll) { delete o.pitch; delete o.roll; delete o.rot; } }
   return out;
@@ -900,6 +902,7 @@ function refreshStats() {
     ["walls removed", (op.walls || []).length ? op.walls.join(", ") : "—"],
     ["OOB removed", (op.oob || []).length ? op.oob.join(", ") : "—"],
     ["streaming / surfaces", `${op.streaming ? "off" : "—"} / ${op.drivable ? "drivable" : "—"}`],
+    ["ground under roads", S.project.clearGrass ? "cleared (test)" : "—"],
     ["last build", lb ? `v${lb.version}, ${lb.at}` : "—"],
   ];
   $("stats").innerHTML = rows.map(([k, v, c]) => `<span class="k">${k}</span><span class="v ${c || ""}"></span>`).join("");
@@ -930,10 +933,11 @@ $("bDel").onclick = deleteSel;
 $("btnSave").onclick = () => save();
 $("btnUndo").onclick = undo;
 $("btnRedo").onclick = redo;
-for (const id of ["projName", "projVersion", "projDesc", "extraLines", "optStreaming", "optDrivable"])
+for (const id of ["projName", "projVersion", "projDesc", "extraLines", "optStreaming", "optDrivable", "optGround"])
   $(id).addEventListener("input", () => { setDirty(true); refreshStats(); });
 $("optStreaming").addEventListener("change", () => { S.project.open.streaming = $("optStreaming").checked; refreshStats(); });
 $("optDrivable").addEventListener("change", () => { S.project.open.drivable = $("optDrivable").checked; refreshStats(); });
+$("optGround").addEventListener("change", () => { S.project.clearGrass = $("optGround").checked; refreshStats(); });
 $("projectSelect").addEventListener("change", (e) => { if (e.target.value === "__new") newProject(); else openProject(e.target.value); });
 $("zoomIn").onclick = () => zoomAt(W / 2, H / 2, 1.4);
 $("zoomOut").onclick = () => zoomAt(W / 2, H / 2, 1 / 1.4);
