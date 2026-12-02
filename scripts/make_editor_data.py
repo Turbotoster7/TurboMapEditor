@@ -175,6 +175,10 @@ def road_pieces():
                 "curve" if spread > width * 1.35 + 4 else "straight")
         sub = re.search(r"R18_SL\d", bp).group(0) if re.search(r"R18_SL\d", bp) else "R18"
         hull = convex_hull(xz)
+        # the part's own slope along its axis and bank across it (a plane through its vertices): fitting it
+        # to the terrain takes them off, or a sloped part would be tilted twice
+        A = np.stack([a_, b_, np.ones_like(a_)], 1)
+        (ka, kb, _), *_ = np.linalg.lstsq(A, V[:, 1], rcond=None)
         shapes[bp] = [r1(v) for v in xz.flatten()]
         m = re.search(r"-(?:Road|Intersection)-([0-9a-f]{4})", key)
         part = re.search(r"-(Part\d+)$", key)
@@ -187,7 +191,8 @@ def road_pieces():
                     "box": [r1(V[:, 0].min()), r1(V[:, 1].min()), r1(V[:, 2].min()), r1(V[:, 0].max()), r1(V[:, 1].max()), r1(V[:, 2].max())],
                     "front": None, "uses": 0, "axis": round(float(np.degrees(np.arctan2(ax[0], ax[1]))), 3),
                     "length": r1(length), "width": r1(min(width, spread)), "rise": r1(V[:, 1].max() - V[:, 1].min()),
-                    "midY": r1(V[:, 1].mean()), "poly": [r1(v) for q in hull for v in q]})
+                    "midY": r1(V[:, 1].mean()), "slope": round(float(np.degrees(np.arctan(ka))), 2),
+                    "bank": round(float(np.degrees(np.arctan(kb))), 2), "poly": [r1(v) for q in hull for v in q]})
     write("road_parts.json", shapes)
     return out
 
