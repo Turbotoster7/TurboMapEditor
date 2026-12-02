@@ -1,0 +1,3 @@
+# Blueprints that crash the game when brought (RoadTool town skips them). One a line, # comments.
+# 02.12, buildings test 12 halved down to it (12 > 12a > 12a2 > 12p1 > 12s8): c0000005 at NFS14.exe+0x579582
+Levels/HP2/WorldAssets/Rural/R08/DZ1/BLDN_08_GD_FallWaterBldg_01/BLDN_08_GD_FallWaterBldg_01_V2

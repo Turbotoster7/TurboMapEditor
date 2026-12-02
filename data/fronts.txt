@@ -1,0 +1,10 @@
+BLDN_02_DH_MarketBuilding_01|0
+BLDN_02_DH_MarketBuilding_02|0
+BLDN_02_DH_SeaRest_01|180
+BLDN_DH_BeachHouse_01|0
+BLDN_HouseTownC|0
+BLDN_HouseTownC2|0
+BLDN_P25_GasStation01|180
+BLDN_P25_GasStation01_Shed|180
+Bldg_HouseA|0
+Bldg_ResidentialHouseC|270
