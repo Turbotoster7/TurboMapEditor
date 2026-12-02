@@ -5,8 +5,10 @@
 Listens on 127.0.0.1 only. Standard library only.
 """
 import json
+import math
 import os
 import re
+import struct
 import sys
 import threading
 import time
@@ -22,6 +24,31 @@ import project as P  # noqa: E402  # pyright: ignore[reportMissingImports]
 WEB = os.path.join(HERE, "web")
 PROJECTS = os.path.join(ROOT, "projects")
 EDITOR_DATA = os.path.join(ROOT, "data", "editor")
+GAME = os.path.join(ROOT, "data", "game")
+TERRAIN_2M = os.path.join(GAME, "terrain_2m.u16")       # scripts/terrain.py: 8192 x 8192 u16, metres x 32
+
+
+def heights(points):
+    """The terrain's height at each (x, z), bilinear on the 2 m grid; None where there is no terrain."""
+    out = []
+    with open(TERRAIN_2M, "rb") as f:
+        for x, z in points[:4000]:
+            fx, fz = (float(x) + 8192) / 2, (float(z) + 8192) / 2
+            c, r = math.floor(fx), math.floor(fz)
+            if not (0 <= c < 8191 and 0 <= r < 8191):
+                out.append(None)
+                continue
+            v = []
+            for rr in (r, r + 1):
+                f.seek((rr * 8192 + c) * 2)
+                v += struct.unpack("<HH", f.read(4))
+            if 0 in v:
+                out.append(None)
+                continue
+            tx, tz = fx - c, fz - r
+            h = (v[0] * (1 - tx) + v[1] * tx) * (1 - tz) + (v[2] * (1 - tx) + v[3] * tx) * tz
+            out.append(round(h / 32, 3))
+    return out
 NAME = re.compile(r"^[a-z0-9_]{1,60}$")
 
 build_state = {"running": False, "log": [], "result": None, "error": None, "project": None, "started": 0}
@@ -126,8 +153,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"lines": lines})
             if path == "/api/build":
                 return self.send_json({k: build_state[k] for k in ("running", "log", "result", "error", "project")})
+            if path == "/api/terrain8":                      # the 8 m grid, for the page's quick heights
+                return self.send_file(os.path.join(GAME, "terrain_8m.u16"), "application/octet-stream")
+            if path == "/api/relief":
+                return self.send_file(os.path.join(GAME, "relief.png"), "image/png")
             if path == "/api/status":
-                return self.send_json({"tool": os.path.exists(P.TOOL), "toolPath": P.TOOL, "downloads": P.DOWNLOADS})
+                return self.send_json({"tool": os.path.exists(P.TOOL), "toolPath": P.TOOL, "downloads": P.DOWNLOADS,
+                                       "terrain": os.path.exists(TERRAIN_2M)})
             self.send_error(404)
         except FileNotFoundError:
             self.send_json({"error": "not found"}, 404)
@@ -150,6 +182,11 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = unquote(urlparse(self.path).path)
         try:
+            if path == "/api/heights":
+                pts = self.body_json()
+                if not os.path.exists(TERRAIN_2M):
+                    return self.send_json({"error": "no terrain: run scripts/terrain.py"}, 404)
+                return self.send_json({"h": heights(pts)})
             if path.startswith("/api/build/"):
                 name = path.rsplit("/", 1)[1]
                 project_path(name)
