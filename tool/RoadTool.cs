@@ -568,6 +568,30 @@ static class Program
             }
             return 0;
         }
+        if (mode == "roadrefs")                              // (02.12) where the road parts stand: layer|part|trans|right|up|forward
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var re = new System.Text.RegularExpressions.Regex(args[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var w = new StreamWriter(args[2]))
+                foreach (EbxAssetEntry layer in Am.EnumerateEbx("WorldPartData", false, false, true, ""))
+                {
+                    if (!re.IsMatch(layer.Name) || !seen.Add(layer.Name)) continue;
+                    foreach (object o in Am.GetEbx(layer, false).Objects)
+                    {
+                        if (o.GetType().Name != "ReferenceObjectData") continue;
+                        var pr = (FrostySdk.Ebx.PointerRef)((dynamic)o).Blueprint;
+                        if (pr.Type != FrostySdk.IO.PointerRefType.External) continue;
+                        EbxAssetEntry bp = Am.GetEbxEntry(pr.External.FileGuid);
+                        if (bp == null || !bp.Name.StartsWith("Levels/HP2/Roads/", StringComparison.OrdinalIgnoreCase)) continue;
+                        dynamic t = ((dynamic)o).BlueprintTransform;
+                        Func<dynamic, string> v = q => string.Format(inv, "{0:0.######},{1:0.######},{2:0.######}", (float)q.x, (float)q.y, (float)q.z);
+                        w.WriteLine(layer.Name + "|" + bp.Name + "|" + v(t.trans) + "|" + v(t.right) + "|" + v(t.up) + "|" + v(t.forward));
+                    }
+                }
+            Console.WriteLine("-> " + args[2]);
+            return 0;
+        }
         if (mode == "areas")                                 // (02.12) every area's walls, out-of-bounds rule, streaming zones -> JSON
         {
             var inv = System.Globalization.CultureInfo.InvariantCulture;
