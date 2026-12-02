@@ -1587,6 +1587,58 @@ static class Program
                 else touched.Add(f[1]);
                 continue;
             }
+            if (f[0] == "removeall")                         // removeall|layer|type name: every object of a type out of a layer
+            {
+                // (02.12, from Ryve_Ethan's Open Areas) an area's invisible walls are the VectorShapePhysicsEntityData
+                // of its *_collisionwalls_schematic layer, its out-of-bounds rule the OutOfBoundsEntityData there
+                // (or in *_outofbounds_schematic); the streaming zones of the roads the RaceStream* objects
+                EbxAsset la = Asset(f[1]);
+                var gone = la.Objects.Where(o => o.GetType().Name == f[2]).ToList();
+                if (gone.Count == 0) { Console.WriteLine("SKIP (no " + f[2] + "): " + line); continue; }
+                var list = (System.Collections.IList)((dynamic)la.RootObject).Objects;
+                for (int i = list.Count - 1; i >= 0; i--)
+                {
+                    var pr = (FrostySdk.Ebx.PointerRef)list[i];
+                    if (pr.Type == FrostySdk.IO.PointerRefType.Internal && gone.Contains(pr.Internal)) list.RemoveAt(i);
+                }
+                foreach (object o in gone) la.RemoveObject(o);
+                touched.Add(f[1]);
+                Console.WriteLine("  - " + gone.Count + " x " + f[2] + " out of " + f[1]);
+                continue;
+            }
+            if (f[0] == "layeroff")                          // layeroff|layer: the layer's own Enabled = false
+            {
+                EbxAsset la = Asset(f[1]);
+                PropertyInfo en = la.RootObject.GetType().GetProperty("Enabled");
+                if (en == null) { Console.WriteLine("SKIP (no Enabled): " + line); continue; }
+                en.SetValue(la.RootObject, false);
+                touched.Add(f[1]);
+                Console.WriteLine("  x layer " + f[1] + " switched off");
+                continue;
+            }
+            if (f[0] == "setprop")                           // setprop|asset|type|property|from value (* any)|to value
+            {
+                // (02.12, Open Areas' World Streaming Disabler) the material grid's RaceMaterialPropertyPhysicsData
+                // SurfaceType VstNonDrivable -> VstMedium: no surface resets the car any more
+                EbxAsset la = Asset(f[1]);
+                int n = 0;
+                foreach (object o in la.Objects)
+                {
+                    if (o.GetType().Name != f[2]) continue;
+                    PropertyInfo pp = o.GetType().GetProperty(f[3]);
+                    if (pp == null) continue;
+                    object cur = pp.GetValue(o);
+                    if (f[4] != "*" && Convert.ToString(cur, inv) != f[4]) continue;
+                    Type pt = pp.PropertyType;
+                    object val = pt.IsEnum ? Enum.Parse(pt, f[5]) : Convert.ChangeType(f[5], pt, inv);
+                    pp.SetValue(o, val);
+                    n++;
+                }
+                if (n == 0) { Console.WriteLine("SKIP (nothing matched): " + line); continue; }
+                touched.Add(f[1]);
+                Console.WriteLine("  ~ " + n + " x " + f[2] + "." + f[3] + " " + f[4] + " -> " + f[5] + " in " + f[1]);
+                continue;
+            }
             if (f[0] == "remove")                            // remove|layer|instance guid: an object out of a layer (an invisible wall)
             {
                 EbxAsset la = Asset(f[1]);
