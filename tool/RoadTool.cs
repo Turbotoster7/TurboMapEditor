@@ -482,6 +482,29 @@ static class Program
             }
             return 0;
         }
+        if (mode == "chunkinfo")                             // (02.12) everything the catalog knows of a chunk
+        {
+            for (int a = 1; a < args.Length; a++)
+            {
+                ChunkAssetEntry c = Am.GetChunkEntry(new Guid(args[a]));
+                if (c == null) { Console.WriteLine(args[a] + ": not in the catalog"); continue; }
+                Console.WriteLine(args[a] + ":");
+                foreach (PropertyInfo p in c.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    object v; try { v = p.GetValue(c); } catch { continue; }
+                    var list = v as System.Collections.IEnumerable;
+                    string txt = v is string || list == null ? Convert.ToString(v) : "[" + string.Join(",", list.Cast<object>().Take(12)) + "]";
+                    Console.WriteLine("    " + p.Name + " = " + txt);
+                }
+                foreach (FieldInfo fi in c.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    object v = fi.GetValue(c); var list = v as System.Collections.IEnumerable;
+                    Console.WriteLine("    ." + fi.Name + " = " + (v is string || list == null ? Convert.ToString(v) : "[" + string.Join(",", list.Cast<object>().Take(12)) + "]"));
+                }
+                foreach (int b in c.Bundles.Take(6)) Console.WriteLine("    bundle " + Am.GetBundleEntry(b).Name);
+            }
+            return 0;
+        }
         if (mode == "chunksave")                             // (02.12, the terrain) many chunks: a file of ids, one a line -> outdir/<id>.bin
         {
             int n = 0, missing = 0; long bytes = 0;
@@ -1733,7 +1756,24 @@ static class Program
                 Guid id = new Guid(f[1]);
                 if (Am.GetChunkEntry(id) == null) { Console.WriteLine("SKIP (no such chunk): " + line); continue; }
                 Am.ModifyChunk(id, data);
-                Console.WriteLine("  ~ chunk " + f[1] + " <- " + Path.GetFileName(f[2]) + " (" + data.Length + " B)");
+                // (03.12, grass test 0.1: a chunk Frosty knows in no bundle - the terrain's layer masks - was
+                // not applied) such a chunk is put in the sublevel's bundle (the 4th field), as the brought
+                // meshes' lod0 chunks are
+                ChunkAssetEntry ce = Am.GetChunkEntry(id);
+                string into = "";
+                if (f.Length > 3 && f[3] != "" && ce.Bundles.Count == 0 && !ce.IsTocChunk)
+                {
+                    BundleEntry be = Am.EnumerateBundles().FirstOrDefault(b => b.Name.Equals(f[3], StringComparison.OrdinalIgnoreCase));
+                    if (be == null) Console.WriteLine("  ! no bundle " + f[3]);
+                    else
+                    {
+                        int bid = Am.GetBundleId(be);
+                        // AddToBundle declines a chunk the catalog knows no size of: the list is written directly
+                        if (!ce.AddToBundle(bid) && !ce.AddedBundles.Contains(bid)) ce.AddedBundles.Add(bid);
+                        into = ", put in " + be.Name + " (bundle " + bid + ", added " + string.Join(",", ce.AddedBundles) + ", modified " + ce.IsModified + ")";
+                    }
+                }
+                Console.WriteLine("  ~ chunk " + f[1] + " <- " + Path.GetFileName(f[2]) + " (" + data.Length + " B" + into + ")");
                 continue;
             }
             if (f[0] == "resfile")                           // resfile|res name|file: a res replaced by a file's bytes
