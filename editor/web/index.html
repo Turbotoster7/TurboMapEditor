@@ -67,6 +67,7 @@
         <h3>Grid and snapping</h3>
         <label class="check"><input type="checkbox" id="snapGrid"><span>snap to a grid of <input id="snapStep" class="num small" value="1"> m</span></label>
         <label class="check"><input type="checkbox" id="snapRot" checked><span>turn in steps of <input id="rotStep" class="num small" value="15">°</span></label>
+        <label class="check"><span>roads lie <input id="roadLift" class="num small" value="0.1"> m over the ground<br><small>the game's own: about 0.06 m</small></span></label>
         <label class="check"><input type="checkbox" id="autoFit" checked><span>fit to the terrain when placing<br><small>roads: height, pitch, roll; buildings: onto the ground</small></span></label>
       </div>
       <div class="group">
@@ -77,6 +78,7 @@
           <li><kbd>Q</kbd> <kbd>E</kbd> turn, <kbd>Shift</kbd> + wheel turns by 1°</li>
           <li><kbd>←↑→↓</kbd> move 1 m (<kbd>Shift</kbd> 10 m)</li>
           <li><kbd>Ctrl+D</kbd> duplicate, <kbd>Del</kbd> delete, <kbd>F</kbd> show the selection</li>
+          <li><kbd>R</kbd> draw a road, <kbd>C</kbd> a curve: click points, <kbd>Shift</kbd> turns in 15° steps, <kbd>Enter</kbd> or double click ends, <kbd>Backspace</kbd> takes the last point back, <kbd>Esc</kbd> cancels</li>
           <li><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>, <kbd>Ctrl+S</kbd> save</li>
         </ul>
       </div>
@@ -105,6 +107,11 @@
       <span id="hudY"></span>
       <span id="hudZoom"></span>
       <span id="hudMode"></span>
+    </div>
+    <div class="tools">
+      <button id="toolSelect" class="on" title="Select and move (Esc)">Select</button>
+      <button id="toolRoad" title="Draw a road: click points, Enter ends (R)">Road</button>
+      <button id="toolCurve" title="Draw a curve: click the bend, then the end (C)">Curve</button>
     </div>
     <div class="zoombox">
       <button id="zoomIn" title="Zoom in">+</button>

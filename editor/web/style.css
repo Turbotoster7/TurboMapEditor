@@ -184,3 +184,10 @@ pre.log { flex: 1; min-height: 120px; }
 .chip.run { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); }
 .chip.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .chip.err { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+
+/* the map's tools (02.12): select, draw a road, draw a curve */
+.tools { position: absolute; left: 12px; top: 12px; display: flex; gap: 0; border: 1px solid var(--line-strong); }
+.tools button { height: 34px; border: 0; border-radius: 0; background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--muted);
+  font: 700 14px var(--display); letter-spacing: .05em; text-transform: uppercase; padding: 0 14px; }
+.tools button + button { border-left: 1px solid var(--line-strong); }
+.tools button.on { background: var(--primary); color: var(--on-primary); }
