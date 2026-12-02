@@ -1,0 +1,50 @@
+{
+ "format": 1,
+ "name": "TurboRivals grass test",
+ "version": "0.1",
+ "description": "A test: three road parts on the dry lake bed by the R18 lake road, 0.1 m over the ground, and the ground under them repainted - is the grass gone? Test it alone (no other map mod).",
+ "area": "r18_sl4",
+ "layers": {
+  "static": "levels/hp2/r18_sl4/layer2_r18_sl4_dz1_static",
+  "roads": "levels/hp2/r18_sl4/layer13_r18_sl4_streamedroadmesh"
+ },
+ "ground": 281.7,
+ "open": {
+  "walls": [],
+  "oob": [],
+  "streaming": false,
+  "drivable": false
+ },
+ "hide": {
+  "meshes": [],
+  "collision": []
+ },
+ "extra": [],
+ "clearGrass": true,
+ "objects": [
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3740.645,
+   "y": 281.9,
+   "z": 2920.512,
+   "yaw": 0.468,
+   "layer": "roads"
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3681.857,
+   "y": 281.9,
+   "z": 3001.427,
+   "yaw": 0.468,
+   "layer": "roads"
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3679.488,
+   "y": 281.9,
+   "z": 2900.645,
+   "yaw": 90.468,
+   "layer": "roads"
+  }
+ ]
+}
