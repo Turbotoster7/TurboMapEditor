@@ -67,6 +67,72 @@ static class Program
         if (mode == "ids") return Ids(args[1]);
         if (mode == "check") return Check(args[1]);
         if (mode == "moddiff") return ModDiff(args[1], args.Length > 2 ? args[2] : "");   // (02.12) what another mod changes, against the game
+        if (mode == "scan")                                  // (02.12) the layers holding objects of a type: count, and the first one
+        {
+            var tre = new System.Text.RegularExpressions.Regex(args[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var lre = new System.Text.RegularExpressions.Regex(args.Length > 2 ? args[2] : ".", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            int layers = 0, total = 0;
+            foreach (string type in new[] { "WorldPartData", "SubWorldData", "LevelData", "ObjectBlueprint", "PrefabBlueprint" })
+                foreach (EbxAssetEntry layer in Am.EnumerateEbx(type, false, false, true, ""))
+                {
+                    if (!lre.IsMatch(layer.Name)) continue;
+                    EbxAsset la; try { la = Am.GetEbx(layer, false); } catch { continue; }
+                    var hits = la.Objects.Where(o => tre.IsMatch(o.GetType().Name)).ToList();
+                    if (hits.Count == 0) continue;
+                    layers++; total += hits.Count;
+                    Console.WriteLine(string.Format("{0,5}  {1}  ({2})", hits.Count, layer.Name, string.Join(",", hits.Select(h => h.GetType().Name).Distinct())));
+                    if (layers <= 3) foreach (PropertyInfo p in hits[0].GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                    {
+                        if (p.GetIndexParameters().Length > 0) continue;
+                        object v; try { v = p.GetValue(hits[0]); } catch { continue; }
+                        string f = Flat(v); Console.WriteLine("         ." + p.Name + " = " + (f.Length > 300 ? f.Substring(0, 300) + "..." : f));
+                    }
+                }
+            Console.WriteLine(total + " objects in " + layers + " assets");
+            return 0;
+        }
+        if (mode == "meshbox")                               // (02.12) mesh assets' bounding boxes, by a name pattern
+        {
+            var mre = new System.Text.RegularExpressions.Regex(args[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            foreach (EbxAssetEntry me in Am.EnumerateEbx("", false, false, true, "").Where(e => e.Type.EndsWith("MeshAsset") && mre.IsMatch(e.Name)))
+            {
+                dynamic mesh = Am.GetEbx(me, false).RootObject;
+                using (Stream st = Am.GetRes(Am.GetResEntry((ulong)mesh.MeshSetResource)))
+                using (var br = new BinaryReader(st))
+                {
+                    var f = new float[8]; for (int k = 0; k < 8; k++) f[k] = br.ReadSingle();
+                    Console.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}: min ({1:0.00} {2:0.00} {3:0.00}) max ({4:0.00} {5:0.00} {6:0.00})", me.Name, f[0], f[1], f[2], f[4], f[5], f[6]));
+                }
+            }
+            return 0;
+        }
+        if (mode == "types")                                 // (02.12) the game's type names matching a word, with their fields
+        {
+            foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] ts; try { ts = asm.GetTypes(); } catch { continue; }
+                foreach (Type t in ts.Where(t => t.Namespace == "FrostySdk.Ebx" && System.Text.RegularExpressions.Regex.IsMatch(t.Name, args[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase)).OrderBy(t => t.Name))
+                    Console.WriteLine(t.Name + " : " + (t.BaseType == null ? "" : t.BaseType.Name) + "  {" + string.Join(", ", t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(p => p.Name)) + "}");
+            }
+            return 0;
+        }
+        if (mode == "dump")                                  // (02.12) every object of an ebx, its properties in one line each
+        {
+            EbxAsset da = Am.GetEbx(Am.GetEbxEntry(args[1]), false);
+            foreach (object o in da.Objects)
+            {
+                if (args.Length > 2 && o.GetType().Name.IndexOf(args[2], StringComparison.OrdinalIgnoreCase) < 0) continue;
+                Console.WriteLine(Describe(o) + Named(o));
+                foreach (PropertyInfo p in o.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (p.GetIndexParameters().Length > 0) continue;
+                    object v; try { v = p.GetValue(o); } catch { continue; }
+                    string f = Flat(v);
+                    Console.WriteLine("    ." + p.Name + " = " + (f.Length > 400 ? f.Substring(0, 400) + "..." : f));
+                }
+            }
+            return 0;
+        }
         if (mode == "find") return Find(args[1]);
         if (mode == "objs") return Objs(args[1], args.Length > 2 ? int.Parse(args[2]) : 40);
         if (mode == "meshtris") return MeshTris(args[1], args[2]);
