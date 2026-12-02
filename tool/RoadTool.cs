@@ -568,6 +568,50 @@ static class Program
             }
             return 0;
         }
+        if (mode == "areas")                                 // (02.12) every area's walls, out-of-bounds rule, streaming zones -> JSON
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var re = new System.Text.RegularExpressions.Regex("collisionwalls|outofbounds|streaming_schematic", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var w = new StreamWriter(args[1]))
+            {
+                w.WriteLine("[");
+                bool first = true;
+                foreach (EbxAssetEntry layer in Am.EnumerateEbx("WorldPartData", false, false, true, "").OrderBy(e => e.Name))
+                {
+                    if (!re.IsMatch(layer.Name) || !seen.Add(layer.Name)) continue;
+                    EbxAsset la = Am.GetEbx(layer, false);
+                    var items = new List<string>();
+                    foreach (object o in la.Objects)
+                    {
+                        string tn = o.GetType().Name;
+                        string guid = ((dynamic)o).GetInstanceGuid().ToString();
+                        if (tn.EndsWith("VectorShapeData"))
+                        {
+                            dynamic sh = o;
+                            var pts = new List<string>();
+                            foreach (dynamic pt in (System.Collections.IEnumerable)sh.Points) pts.Add(string.Format(inv, "[{0:0.0},{1:0.0},{2:0.0}]", (float)pt.x, (float)pt.y, (float)pt.z));
+                            items.Add(string.Format(inv, "{{\"type\":\"{0}\",\"guid\":\"{1}\",\"height\":{2:0.0},\"points\":[{3}]}}", tn, guid, (float)sh.Height, string.Join(",", pts)));
+                        }
+                        else if (tn == "VectorShapePhysicsEntityData")
+                        {
+                            var pr = (FrostySdk.Ebx.PointerRef)((dynamic)o).Asset;
+                            EbxAssetEntry ae = pr.Type == FrostySdk.IO.PointerRefType.External ? Am.GetEbxEntry(pr.External.FileGuid) : null;
+                            items.Add(string.Format("{{\"type\":\"{0}\",\"guid\":\"{1}\",\"asset\":\"{2}\"}}", tn, guid, ae == null ? "" : ae.Name));
+                        }
+                        else if (tn == "OutOfBoundsEntityData" || tn.StartsWith("RaceStream") || tn.EndsWith("TriggerEntityData"))
+                            items.Add(string.Format("{{\"type\":\"{0}\",\"guid\":\"{1}\"}}", tn, guid));
+                    }
+                    PropertyInfo en = la.RootObject.GetType().GetProperty("Enabled");
+                    w.WriteLine((first ? "" : ",") + string.Format("{{\"layer\":\"{0}\",\"enabled\":{1},\"items\":[{2}]}}", layer.Name.ToLowerInvariant(),
+                        en == null ? "true" : en.GetValue(la.RootObject).ToString().ToLowerInvariant(), string.Join(",", items)));
+                    first = false;
+                }
+                w.WriteLine("]");
+            }
+            Console.WriteLine("-> " + args[1]);
+            return 0;
+        }
         if (mode == "shapes")                                // a layer's vector shapes (the collision walls): index|height|x,y,z;x,y,z...
         {
             var inv = System.Globalization.CultureInfo.InvariantCulture;
