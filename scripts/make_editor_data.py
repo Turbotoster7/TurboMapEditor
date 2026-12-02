@@ -145,41 +145,67 @@ def catalog():
     write("catalog.json", items)
 
 
-# --- road pieces: R18 road parts that work copied (Dust Lake City's streets: Part5) ----------------
-ROAD_PIECES = {  # blueprint -> where the original stands (its transform: no rotation)
-    "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5": (-3763.4, 281.7, 2944.4),
-}
-
-
+# --- road pieces: every R18 road part, its mesh in its own frame (data/road_refs.txt: RoadTool roadrefs) ---
 def road_pieces():
     tris = {}
     with open(os.path.join(DATA, "game", "r18_roads.csv")) as f:
         for line in f:
             v = line.rstrip().split(",")
-            if any(v[0] == k.split("/")[-1] for k in ROAD_PIECES):
-                tris.setdefault(v[0], []).append(list(map(float, v[1:])))
-    out = []
-    for bp, at in ROAD_PIECES.items():
-        V = np.array(tris[bp.split("/")[-1]]).reshape(-1, 3) - np.array(at)
+            tris.setdefault(v[0], []).append(list(map(float, v[1:])))
+    shapes, out = {}, []
+    for line in open(os.path.join(DATA, "road_refs.txt"), encoding="utf-8"):
+        layer, bp, t, r, u, fw = line.strip().split("|")
+        key = bp.split("/")[-1]
+        if key not in tris or bp in shapes:
+            continue
+        T = np.array([float(x) for x in t.split(",")])
+        M = np.array([[float(x) for x in q.split(",")] for q in (r, u, fw)]).T   # columns: right, up, forward
+        V = (np.array(tris[key]).reshape(-1, 3) - T) @ M                          # world -> the part's frame
         xz = V[:, [0, 2]]
         _, vec = np.linalg.eigh(np.cov((xz - xz.mean(axis=0)).T))
         ax = vec[:, 1] if vec[1, 1] > 0 else -vec[:, 1]
         perp = np.array([ax[1], -ax[0]])
         a_, b_ = xz @ ax, xz @ perp
-        # the long axis' heading in the piece's own frame: a ramp tilts along it
-        axis = float(np.degrees(np.arctan2(ax[0], ax[1])))
-        out.append({"id": "Road piece (R18 Part5)", "name": bp, "group": "road", "region": "R18", "zone": "",
-                    "status": "ok", "box": [r1(V[:, 0].min()), r1(V[:, 1].min()), r1(V[:, 2].min()),
-                                            r1(V[:, 0].max()), r1(V[:, 1].max()), r1(V[:, 2].max())],
-                    "front": None, "uses": 0, "axis": round(axis, 3),
-                    "length": r1(a_.max() - a_.min()), "width": r1(b_.max() - b_.min()),
-                    "poly": [r1(v) for q in corners(ax, perp, a_, b_) for v in q]})
+        length, spread = a_.max() - a_.min(), b_.max() - b_.min()
+        P = V.reshape(-1, 3, 3)
+        e1, e2 = P[:, 1, [0, 2]] - P[:, 0, [0, 2]], P[:, 2, [0, 2]] - P[:, 0, [0, 2]]
+        area = 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum()
+        width = area / max(length, 1)                                             # the road's own width
+        kind = ("intersection" if "intersection" in bp.lower() or "_int_" in bp.lower() else
+                "curve" if spread > width * 1.35 + 4 else "straight")
+        sub = re.search(r"R18_SL\d", bp).group(0) if re.search(r"R18_SL\d", bp) else "R18"
+        hull = convex_hull(xz)
+        shapes[bp] = [r1(v) for v in xz.flatten()]
+        m = re.search(r"-(?:Road|Intersection)-([0-9a-f]{4})", key)
+        part = re.search(r"-(Part\d+)$", key)
+        label = " ".join(x for x in (kind.capitalize(), sub[4:], m.group(1) if m else "", part.group(1) if part else "") if x)
+        out.append({"id": label, "name": bp, "group": "road",
+                    "kind": kind, "region": sub, "zone": "",
+                    # a part copied within its own sublevel needs nothing brought: Dust Lake City's Part5;
+                    # one from a sibling sublevel is brought and stands twice in memory where both load
+                    "status": "ok" if sub == "R18_SL4" else "untested",
+                    "box": [r1(V[:, 0].min()), r1(V[:, 1].min()), r1(V[:, 2].min()), r1(V[:, 0].max()), r1(V[:, 1].max()), r1(V[:, 2].max())],
+                    "front": None, "uses": 0, "axis": round(float(np.degrees(np.arctan2(ax[0], ax[1]))), 3),
+                    "length": r1(length), "width": r1(min(width, spread)), "rise": r1(V[:, 1].max() - V[:, 1].min()),
+                    "midY": r1(V[:, 1].mean()), "poly": [r1(v) for q in hull for v in q]})
+    write("road_parts.json", shapes)
     return out
 
 
-def corners(ax, perp, a_, b_):
-    """The piece's outline in its own frame: a rotated rectangle (the box is not aligned with it)."""
-    return [ax * a + perp * b for a, b in ((a_.min(), b_.min()), (a_.max(), b_.min()), (a_.max(), b_.max()), (a_.min(), b_.max()))]
+def convex_hull(pts):
+    """Andrew's monotone chain on the part's xz points."""
+    P = sorted(set(map(tuple, np.round(pts, 2))))
+    if len(P) < 3:
+        return P
+    def half(seq):
+        h = []
+        for p in seq:
+            while len(h) >= 2 and (h[-1][0] - h[-2][0]) * (p[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (p[0] - h[-2][0]) <= 0:
+                h.pop()
+            h.append(p)
+        return h
+    lo, hi = half(P), half(reversed(P))
+    return lo[:-1] + hi[:-1]
 
 
 if __name__ == "__main__":
