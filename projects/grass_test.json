@@ -1,8 +1,8 @@
 {
  "format": 1,
  "name": "TurboRivals grass test",
- "version": "0.2",
- "description": "Test 0.2: three road parts on the R18 lake bed, the ground under them copied from under the game's road (both chunks), and a 3 m test mound at (-3690, 2860): is the grass gone, is the mound there? Test it alone.",
+ "version": "0.3",
+ "description": "Test 0.3: as 0.2 (three road parts on the R18 lake bed, the ground under them copied from under the game's road, a 3 m test mound at (-3690, 2860)), the layer-mask chunk now put in R18_SL4's bundle. Test it alone.",
  "area": "r18_sl4",
  "layers": {
   "static": "levels/hp2/r18_sl4/layer2_r18_sl4_dz1_static",
