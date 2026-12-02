@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TurboMapEditor</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">TM</span><span>TurboMapEditor</span></div>
+  <div class="proj">
+    <select id="projectSelect" title="Projekt"></select>
+    <input id="projName" class="name" spellcheck="false" title="Nazwa moda (tytuł we Frosty)">
+    <label class="ver" title="Wersja następnego moda: Frosty wgrywa moda ponownie tylko przy nowej nazwie albo wersji">v<input id="projVersion" spellcheck="false"></label>
+  </div>
+  <div class="actions">
+    <span id="dirty" class="dirty" hidden>niezapisane</span>
+    <button id="btnUndo" class="ghost" title="Cofnij (Ctrl+Z)">↶</button>
+    <button id="btnRedo" class="ghost" title="Ponów (Ctrl+Y)">↷</button>
+    <button id="btnSave" title="Zapisz projekt (Ctrl+S)">Zapisz</button>
+    <button id="btnBuild" class="primary" title="Zapisz i zbuduj .fbmod (trafi do Pobranych)">Zbuduj moda</button>
+  </div>
+</header>
+
+<main>
+  <aside class="left">
+    <nav class="tabs">
+      <button data-tab="catalog" class="on">Obiekty</button>
+      <button data-tab="areas">Obszary</button>
+      <button data-tab="layers">Widok</button>
+      <button data-tab="plan">Plan</button>
+    </nav>
+
+    <section id="tab-catalog" class="tab on">
+      <input id="catSearch" class="search" placeholder="Szukaj: villa, house, gas, R09…" spellcheck="false">
+      <div class="chips" id="catChips">
+        <button data-g="building" class="on">Budynki</button>
+        <button data-g="road">Drogi</button>
+        <button data-g="tree">Drzewa</button>
+        <button data-g="prop">Inne</button>
+      </div>
+      <label class="check"><input type="checkbox" id="catFarview"><span>pokaż budynki z daleka (DZ2/DZ3, „widma”)</span></label>
+      <div id="catList" class="list"></div>
+      <p class="hint">Kliknij obiekt, potem kliknij na mapie, żeby go postawić (kilka razy). <kbd>Esc</kbd> kończy.</p>
+    </section>
+
+    <section id="tab-areas" class="tab">
+      <div class="group">
+        <h3>Cała mapa</h3>
+        <label class="check"><input type="checkbox" id="optStreaming"><span>wyłącz streaming dróg<br><small>bypass softlocka za granicą: mapa się nie wyładowuje</small></span></label>
+        <label class="check"><input type="checkbox" id="optDrivable"><span>niejezdne nawierzchnie → jezdne<br><small>gra nie resetuje auta poza drogą</small></span></label>
+      </div>
+      <div class="group">
+        <h3>Obszary <small id="areaCount"></small></h3>
+        <input id="areaSearch" class="search" placeholder="r18_sl4, int_c…" spellcheck="false">
+        <div class="areaHead"><span>obszar</span><span title="Usuń niewidzialne ściany obszaru">ściany</span><span title="Usuń zasadę out of bounds (reset auta)">OOB</span></div>
+        <div id="areaList" class="list areas"></div>
+        <p class="hint">Na mapie: <span class="sw wall"></span> niewidzialne ściany, <span class="sw oob"></span> granica obszaru. Zaznaczone obszary rysują się na zielono.</p>
+      </div>
+    </section>
+
+    <section id="tab-layers" class="tab">
+      <div class="group" id="layerToggles"></div>
+      <div class="group">
+        <h3>Siatka i przyciąganie</h3>
+        <label class="check"><input type="checkbox" id="snapGrid"> przyciągaj do siatki co <input id="snapStep" class="num small" value="1"> m</label>
+        <label class="check"><input type="checkbox" id="snapRot" checked> obrót co <input id="rotStep" class="num small" value="15">°</label>
+      </div>
+      <div class="group">
+        <h3>Skróty</h3>
+        <ul class="keys">
+          <li><kbd>LPM</kbd> zaznacz, przeciągnij = przesuń; na pustym = zaznacz prostokątem</li>
+          <li><kbd>PPM</kbd> / <kbd>Spacja</kbd>+przeciąganie = przesuń mapę, kółko = zoom</li>
+          <li><kbd>Q</kbd> <kbd>E</kbd> obrót, <kbd>Shift</kbd>+kółko obrót co 1°</li>
+          <li><kbd>←↑→↓</kbd> o 1 m (<kbd>Shift</kbd> 10 m)</li>
+          <li><kbd>Ctrl+D</kbd> duplikuj, <kbd>Del</kbd> usuń, <kbd>F</kbd> pokaż zaznaczone</li>
+          <li><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>, <kbd>Ctrl+S</kbd> zapisz</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="tab-plan" class="tab">
+      <div class="group">
+        <h3>Plan dla narzędzia <button id="btnPlan" class="ghost small">odśwież</button></h3>
+        <pre id="planOut" class="plan"></pre>
+      </div>
+      <div class="group">
+        <h3>Linie dodatkowe <small>(zaawansowane, idą do planu bez zmian)</small></h3>
+        <textarea id="extraLines" spellcheck="false" rows="10"></textarea>
+      </div>
+      <div class="group">
+        <h3>Opis moda</h3>
+        <textarea id="projDesc" rows="4"></textarea>
+      </div>
+    </section>
+  </aside>
+
+  <div class="mapwrap">
+    <canvas id="map"></canvas>
+    <div class="hud">
+      <span id="hudPos">x — z —</span>
+      <span id="hudY"></span>
+      <span id="hudZoom"></span>
+      <span id="hudMode"></span>
+    </div>
+    <div class="zoombox">
+      <button id="zoomIn" title="Przybliż">+</button>
+      <button id="zoomOut" title="Oddal">−</button>
+      <button id="zoomFit" title="Pokaż projekt">⌂</button>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+  </div>
+
+  <aside class="right">
+    <section class="group" id="inspector">
+      <h3>Zaznaczenie</h3>
+      <div id="inspEmpty" class="muted">Nic nie zaznaczono. Kliknij obiekt na mapie albo wybierz coś z katalogu.</div>
+      <div id="inspOne" hidden>
+        <div class="objname" id="inspName"></div>
+        <div class="objpath" id="inspPath"></div>
+        <div class="grid4">
+          <label>x<input id="fX" class="num"></label>
+          <label>y<input id="fY" class="num"></label>
+          <label>z<input id="fZ" class="num"></label>
+          <label>obrót°<input id="fYaw" class="num"></label>
+        </div>
+        <div class="grid4" id="pitchRow">
+          <label>nachylenie°<input id="fPitch" class="num"></label>
+          <label>warstwa<select id="fLayer"><option value="static">budynki</option><option value="roads">drogi</option></select></label>
+        </div>
+        <div class="row">
+          <button id="bRotL" class="ghost" title="Q">⟲ 15°</button>
+          <button id="bRotR" class="ghost" title="E">⟳ 15°</button>
+          <button id="bGround" class="ghost" title="Wysokość z najbliższej drogi lub obiektu">y z mapy</button>
+        </div>
+      </div>
+      <div id="inspMany" hidden>
+        <div class="objname"><span id="inspCount"></span> obiektów</div>
+        <div class="row">
+          <button id="bRotLm" class="ghost">⟲ 15°</button>
+          <button id="bRotRm" class="ghost">⟳ 15°</button>
+          <button id="bGroundm" class="ghost">y z mapy</button>
+        </div>
+      </div>
+      <div class="row" id="inspActions" hidden>
+        <button id="bDup">Duplikuj</button>
+        <button id="bDel" class="danger">Usuń</button>
+      </div>
+    </section>
+
+    <section class="group">
+      <h3>Projekt</h3>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="group grow">
+      <h3>Budowanie <span id="buildState" class="chip"></span></h3>
+      <pre id="buildLog" class="log"></pre>
+    </section>
+  </aside>
+</main>
+<script src="/web/app.js"></script>
+</body>
+</html>
