@@ -1726,6 +1726,16 @@ static class Program
                 Console.WriteLine("  ~ " + f[1] + " bent out of sight");
                 continue;
             }
+            if (f[0] == "chunkfile")                         // chunkfile|chunk id|file: a chunk replaced by a file's bytes
+            {
+                // (02.12, the ground under the roads) a terrain chunk with its layer masks repainted by the editor
+                byte[] data = File.ReadAllBytes(f[2]);
+                Guid id = new Guid(f[1]);
+                if (Am.GetChunkEntry(id) == null) { Console.WriteLine("SKIP (no such chunk): " + line); continue; }
+                Am.ModifyChunk(id, data);
+                Console.WriteLine("  ~ chunk " + f[1] + " <- " + Path.GetFileName(f[2]) + " (" + data.Length + " B)");
+                continue;
+            }
             if (f[0] == "resfile")                           // resfile|res name|file: a res replaced by a file's bytes
             {
                 byte[] data = File.ReadAllBytes(f[2]);
@@ -2074,6 +2084,8 @@ static class Program
                 {
                     var props = res.GetType().GetFields(BindingFlags.NonPublic | BindingFlags.Instance).Where(fi => !fi.Name.Contains("Bundles")).Select(fi => fi.Name.TrimStart('_') + "=" + fi.GetValue(res));
                     Console.WriteLine("    chunk meta: " + string.Join(" ", props));
+                    byte[] cdata = reader.GetResourceData(res);
+                    Console.WriteLine("    chunk data in the mod: " + (cdata == null ? "none" : cdata.Length + " B stored"));
                 }
                 if (res.Type.ToString() != "Ebx" || res.Size == 0) continue;
                 byte[] raw = reader.GetResourceData(res);
