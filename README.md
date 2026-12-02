@@ -23,8 +23,11 @@ your Frosty install is changed: the editor writes mods, Frosty Mod Manager appli
   TEST: they are brought into the project's sublevel - try them alone in the game first.
 - On the map: click to select, drag to move, drag on empty ground to select a box, right mouse to pan,
   wheel to zoom, `Shift`+wheel to turn by 1 degree, `Ctrl+D` duplicate, `Del` delete, `Ctrl+Z` undo.
-- The inspector: x, y (height), z, turn, and for road pieces the pitch (a ramp). "y from map" takes the
-  height from the nearest road or object.
+- The inspector: x, y (height), z, turn, and for road pieces the pitch (along: a ramp) and roll (across).
+  **Fit to terrain** puts a road piece 0.3 m over the ground under it, pitched and rolled to it (its own
+  slope taken off), and a building onto the lowest ground under it; with "fit to the terrain when
+  placing" (View) every new object is fitted as it is put down. The map shows the terrain's relief and
+  the ground's height under the cursor.
 - **Areas**: per area, take out its invisible walls and/or its out-of-bounds rule; for the whole map,
   switch the roads' streaming off (the bypass of the out-of-bounds softlock) and make non-drivable
   surfaces drivable. Walls are red on the map, bounds orange, opened ones green.
@@ -49,8 +52,12 @@ your Frosty install is changed: the editor writes mods, Frosty Mod Manager appli
 
 ## Rebuilding the map data
 
-    powershell -File scripts\extract.ps1          (RoadTool areas -> data/editor/areas_raw.json, then the rest)
-    python -I scripts\make_editor_data.py
+    powershell -File scripts\extract.ps1
+
+It takes the areas, the road parts, the AI network and the terrain out of the game (the terrain's
+chunks are about 270 MB in `data/game/terrain/`), then runs `scripts/make_editor_data.py` (the editor's
+map data) and `scripts/terrain.py` (`data/game/terrain_2m.u16`, `terrain_8m.u16`, `relief.png`: the
+heights at 2 m and 8 m, and the relief under the map).
 
 ## Thanks
 
