@@ -1216,7 +1216,7 @@ static class Program
     {
         if (blocked != null) return blocked;
         blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string path = Environment.GetEnvironmentVariable("BLOCKLIST") ?? @"C:\Users\DELL\Documents\TurboRivals-mods\data\blocklist.txt";
+        string path = Environment.GetEnvironmentVariable("BLOCKLIST") ?? "blocklist.txt";
         if (File.Exists(path))
             foreach (string l in File.ReadAllLines(path)) { string t = l.Trim(); if (t.Length > 0 && !t.StartsWith("#")) blocked.Add(t); }
         return blocked;
@@ -1637,6 +1637,58 @@ static class Program
                 if (n == 0) { Console.WriteLine("SKIP (nothing matched): " + line); continue; }
                 touched.Add(f[1]);
                 Console.WriteLine("  ~ " + n + " x " + f[2] + "." + f[3] + " " + f[4] + " -> " + f[5] + " in " + f[1]);
+                continue;
+            }
+            if (f[0] == "memberparts")                       // memberparts|subworld|member name end|count: a group member's collision
+            {
+                // (02.12, Open Areas) a static model group member's PartComponentCount 1 -> 0: its instances stay
+                // where they are and drawn (InstanceCount untouched - setting that shifted the rest of the
+                // group: R18_SL4's airport flags vanished in Dust Lake City 1.5), but have no collision
+                EbxAsset sa = Asset(f[1]);
+                int want = int.Parse(f[3]), hit = 0;
+                foreach (object o in sa.Objects)
+                {
+                    if (o.GetType().Name != "StaticModelGroupEntityData") continue;
+                    foreach (dynamic m in (System.Collections.IEnumerable)((dynamic)o).MemberDatas)
+                    {
+                        var mt = (FrostySdk.Ebx.PointerRef)m.MemberType;
+                        if (mt.Type != FrostySdk.IO.PointerRefType.External) continue;
+                        EbxAssetEntry te = Am.GetEbxEntry(mt.External.FileGuid);
+                        if (te == null || !te.Name.EndsWith(f[2], StringComparison.OrdinalIgnoreCase)) continue;
+                        Console.WriteLine("  # " + te.Name.Substring(te.Name.LastIndexOf('/') + 1) + ": part components " + m.PartComponentCount + " -> " + want + " in " + f[1]);
+                        m.PartComponentCount = (uint)want;
+                        hit++;
+                    }
+                }
+                if (hit == 0) Console.WriteLine("SKIP (no such member): " + line);
+                else touched.Add(f[1]);
+                continue;
+            }
+            if (f[0] == "bend")                              // bend|mesh asset: the mesh is not seen anywhere it is drawn
+            {
+                // (02.12, Open Areas) a ProceduralAnimationTypeBending (angle 90, displacement 10) on a rigid
+                // mesh moves its vertices out of sight - every instance, a static model group's too; the
+                // collision stays (memberparts / physmove take that)
+                EbxAsset ma = Asset(f[1]);
+                dynamic mesh = ma.RootObject;
+                if (mesh.GetType().GetProperty("ProceduralAnimation") == null) { Console.WriteLine("SKIP (not a rigid mesh): " + line); continue; }
+                dynamic bend = TypeLibrary.CreateObject("ProceduralAnimationTypeBending");
+                bend.BendAngle = 90f; bend.Displacement = 10f; bend.NoiseSpeed = 0f; bend.Stiffness = 0f;
+                byte[] h = System.Security.Cryptography.MD5.Create().ComputeHash(System.Text.Encoding.UTF8.GetBytes("bend:" + f[1].ToLowerInvariant()));
+                int maxId = 0;
+                foreach (object o in ma.Objects) { try { maxId = Math.Max(maxId, (int)((dynamic)o).GetInstanceGuid().InternalId); } catch { } }
+                bend.SetInstanceGuid(new FrostySdk.Ebx.AssetClassGuid(new Guid(h), maxId + 1));
+                ma.AddObject(bend, false);
+                mesh.ProceduralAnimation = new FrostySdk.Ebx.PointerRef(bend);
+                touched.Add(f[1]);
+                Console.WriteLine("  ~ " + f[1] + " bent out of sight");
+                continue;
+            }
+            if (f[0] == "resfile")                           // resfile|res name|file: a res replaced by a file's bytes
+            {
+                byte[] data = File.ReadAllBytes(f[2]);
+                Am.ModifyRes(f[1], data, Am.GetResEntry(f[1]).ResMeta);
+                Console.WriteLine("  ~ res " + f[1] + " <- " + f[2] + " (" + data.Length + " B)");
                 continue;
             }
             if (f[0] == "remove")                            // remove|layer|instance guid: an object out of a layer (an invisible wall)
