@@ -21,6 +21,12 @@ your Frosty install is changed: the editor writes mods, Frosty Mod Manager appli
   Far-view buildings (DZ2/DZ3: they vanish up close and leave their collision) are hidden unless asked
   for; the one that crashes the game cannot be placed. Road parts from R18's other sublevels are marked
   TEST: they are brought into the project's sublevel - try them alone in the game first.
+- **Draw roads** (Road `R`, Curve `C`, top left of the map): click points - for a curve, the bend and then
+  the end; `Shift` turns in 15-degree steps, `Enter` or a double click ends, `Backspace` takes the last
+  point back, `Esc` cancels; starting or ending on a road part's end joins it. The road part picked in
+  the Roads catalog is laid end to end along the line (Part5 when none is picked), each one fitted to
+  the terrain; rigid parts make a curve of straight ones turned at the joints (over 20 degrees a joint
+  leaves gaps: the preview turns red). Roads lie 0.1 m over the ground (View).
 - On the map: click to select, drag to move, drag on empty ground to select a box, right mouse to pan,
   wheel to zoom, `Shift`+wheel to turn by 1 degree, `Ctrl+D` duplicate, `Del` delete, `Ctrl+Z` undo.
 - The inspector: x, y (height), z, turn, and for road pieces the pitch (along: a ramp) and roll (across).
