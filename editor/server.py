@@ -95,9 +95,14 @@ class Handler(SimpleHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 return self.send_file(os.path.join(WEB, "index.html"), "text/html; charset=utf-8")
             if path.startswith("/web/"):
-                name = os.path.basename(path)
-                types = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
-                return self.send_file(os.path.join(WEB, name), types.get(os.path.splitext(name)[1], "application/octet-stream"))
+                # the page's files, fonts/ and img/ included - never a path that leaves the folder
+                root = os.path.realpath(WEB)
+                full = os.path.realpath(os.path.join(root, path[len("/web/"):]))
+                if not full.startswith(root + os.sep):
+                    return self.send_error(404)
+                types = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+                         ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
+                return self.send_file(full, types.get(os.path.splitext(full)[1], "application/octet-stream"))
             if path.startswith("/data/"):
                 name = os.path.basename(path)
                 if not name.endswith(".json"):
@@ -162,6 +167,9 @@ class Handler(SimpleHTTPRequestHandler):
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     os.makedirs(PROJECTS, exist_ok=True)
+    # (02.12) on Windows SO_REUSEADDR lets a second server take the same port, and the browser gets
+    # whichever answers - an old one: no reuse, a second start fails with "address in use"
+    ThreadingHTTPServer.allow_reuse_address = False
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"TurboMapEditor: http://127.0.0.1:{port}")
     server.serve_forever()
