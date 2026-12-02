@@ -1,0 +1,1437 @@
+{
+ "format": 1,
+ "name": "TurboRivals Dust Lake City",
+ "version": "2.0",
+ "description": "TurboRivals Dust Lake City: imported from city_r18_v1.9.txt.",
+ "area": "r18_sl4",
+ "layers": {
+  "roads": "levels/hp2/r18_sl4/layer13_r18_sl4_streamedroadmesh",
+  "static": "levels/hp2/r18_sl4/layer2_r18_sl4_dz1_static"
+ },
+ "ground": 281.7,
+ "open": {
+  "walls": [],
+  "oob": [],
+  "streaming": false,
+  "drivable": false
+ },
+ "hide": {
+  "meshes": [],
+  "collision": []
+ },
+ "extra": [
+  "remove|levels/hp2/r18_sl4/layer10_r18_sl4_collisionwalls|ced4b941-be07-497c-af21-950b7933407c",
+  "remove|levels/hp2/r18_sl4/layer10_r18_sl4_collisionwalls|0b362388-e5f6-4301-bb12-02e15813e29a",
+  "remove|levels/hp2/r18_sl4/layer10_r18_sl4_collisionwalls|93201291-462d-4768-9c2a-e2fb6304d592",
+  "remove|levels/hp2/r18_sl4/layer10_r18_sl4_collisionwalls|4517a1b8-743b-42ae-98bc-0fc71a0e7207",
+  "remove|levels/hp2/r18_sl4/layer10_r18_sl4_collisionwalls|002ddcc6-1d15-4664-a32b-ef3ef3eff1c9",
+  "remove|levels/hp2/r18_sl4/layer10_r18_sl4_collisionwalls|cc285cf8-e5f2-4822-bf7d-09e646e90b73",
+  "remove|levels/hp2/r18_sl4/layer11_r18_sl4_collisionwalls_schematic|44950233-0c95-4920-85f1-f17f8f55c94d",
+  "remove|levels/hp2/r18_sl4/layer11_r18_sl4_collisionwalls_schematic|2c1d0a53-3bac-4d19-a966-bdf5803cc411",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|9|9|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|11|11|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|45|45|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|46|46|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|228|228|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|232|232|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|233|233|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|237|237|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|240|240|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|246|246|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|247|247|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|253|253|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|258|258|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|259|259|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|260|260|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|261|261|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|262|262|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|263|263|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|264|264|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|265|265|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|266|266|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|267|267|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|268|268|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|269|269|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|270|270|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|271|271|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|272|272|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|273|273|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|274|274|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|275|275|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|276|276|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|277|277|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|278|278|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|279|279|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|280|280|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|380|380|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|390|390|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|427|427|-1000",
+  "physmove|levels/hp2/r18_sl4/staticmodelgroup_rigidbodycollisionlayer_invalid_physics_win32|590|64|428|428|-1000"
+ ],
+ "objects": [
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3845.248,
+   "y": 281.85,
+   "z": 2733.932,
+   "layer": "roads",
+   "rot": [
+    -0.006906,
+    0.001511,
+    -0.999975,
+    -0.0021,
+    0.999997,
+    0.001526,
+    0.999974,
+    0.002111,
+    -0.006903
+   ],
+   "yaw": 0.0
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3764.22,
+   "y": 282.05,
+   "z": 2675.062,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3683.192,
+   "y": 282.05,
+   "z": 2616.192,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3787.248,
+   "y": 281.85,
+   "z": 2813.761,
+   "layer": "roads",
+   "rot": [
+    -0.006906,
+    0.001511,
+    -0.999975,
+    -0.0021,
+    0.999997,
+    0.001526,
+    0.999974,
+    0.002111,
+    -0.006903
+   ],
+   "yaw": 0.0
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3706.221,
+   "y": 282.05,
+   "z": 2754.891,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3625.193,
+   "y": 282.05,
+   "z": 2696.021,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3740.151,
+   "y": 281.85,
+   "z": 2878.585,
+   "layer": "roads",
+   "rot": [
+    -0.006906,
+    0.001511,
+    -0.999975,
+    -0.0021,
+    0.999997,
+    0.001526,
+    0.999974,
+    0.002111,
+    -0.006903
+   ],
+   "yaw": 0.0
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3659.124,
+   "y": 282.05,
+   "z": 2819.715,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3578.096,
+   "y": 282.05,
+   "z": 2760.845,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3693.417,
+   "y": 281.85,
+   "z": 2942.908,
+   "layer": "roads",
+   "rot": [
+    -0.006906,
+    0.001511,
+    -0.999975,
+    -0.0021,
+    0.999997,
+    0.001526,
+    0.999974,
+    0.002111,
+    -0.006903
+   ],
+   "yaw": 0.0
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3612.39,
+   "y": 282.05,
+   "z": 2884.038,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3531.362,
+   "y": 282.05,
+   "z": 2825.168,
+   "layer": "roads",
+   "yaw": 90.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3793.682,
+   "y": 282.02,
+   "z": 2732.231,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3734.812,
+   "y": 282.02,
+   "z": 2813.258,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3675.942,
+   "y": 282.02,
+   "z": 2894.286,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3733.006,
+   "y": 282.02,
+   "z": 2688.147,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3674.136,
+   "y": 282.02,
+   "z": 2769.174,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3615.266,
+   "y": 282.02,
+   "z": 2850.202,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3672.33,
+   "y": 282.02,
+   "z": 2644.063,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3613.46,
+   "y": 282.02,
+   "z": 2725.09,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3554.59,
+   "y": 282.02,
+   "z": 2806.118,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3631.879,
+   "y": 282.02,
+   "z": 2614.674,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3573.009,
+   "y": 282.02,
+   "z": 2695.701,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5",
+   "x": -3514.139,
+   "y": 282.02,
+   "z": 2776.729,
+   "layer": "roads",
+   "yaw": 0.396
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_05/BLDN_09_LT_House_05",
+   "x": -3825.144,
+   "y": 281.6,
+   "z": 2774.148,
+   "layer": "static",
+   "yaw": 126.829
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3869.671,
+   "y": 281.6,
+   "z": 2768.47,
+   "layer": "static",
+   "yaw": -55.661
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_Plot01/BLDN_09_Plot_01_Garage_02_Stucco",
+   "x": -3790.968,
+   "y": 281.6,
+   "z": 2740.519,
+   "layer": "static",
+   "yaw": -55.307
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3851.981,
+   "y": 281.6,
+   "z": 2791.959,
+   "layer": "static",
+   "yaw": -55.801
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3833.97,
+   "y": 281.6,
+   "z": 2804.487,
+   "layer": "static",
+   "yaw": -51.962
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3835.607,
+   "y": 281.6,
+   "z": 2817.443,
+   "layer": "static",
+   "yaw": -52.597
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_02/BLDN_09_LT_House_02_V2",
+   "x": -3779.689,
+   "y": 281.6,
+   "z": 2838.343,
+   "layer": "static",
+   "yaw": 126.703
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3741.176,
+   "y": 281.6,
+   "z": 2843.722,
+   "layer": "static",
+   "yaw": 124.1
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/BLDN_HouseTownC2",
+   "x": -3810.45,
+   "y": 281.6,
+   "z": 2861.162,
+   "layer": "static",
+   "yaw": -55.286
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3788.018,
+   "y": 281.6,
+   "z": 2869.581,
+   "layer": "static",
+   "yaw": -51.171
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/BLDN_HouseTownC2",
+   "x": -3787.768,
+   "y": 281.6,
+   "z": 2895.481,
+   "layer": "static",
+   "yaw": -52.287
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_02/BLDN_09_LT_House_02_V2",
+   "x": -3733.179,
+   "y": 281.6,
+   "z": 2903.951,
+   "layer": "static",
+   "yaw": 127.511
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3692.803,
+   "y": 281.6,
+   "z": 2907.837,
+   "layer": "static",
+   "yaw": 126.572
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3751.884,
+   "y": 281.6,
+   "z": 2917.509,
+   "layer": "static",
+   "yaw": -52.985
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_Plot01/BLDN_09_Plot_01_Garage_02_Stucco",
+   "x": -3679.858,
+   "y": 281.6,
+   "z": 2892.112,
+   "layer": "static",
+   "yaw": -54.729
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/BLDN_HouseTownC2",
+   "x": -3739.98,
+   "y": 281.6,
+   "z": 2958.819,
+   "layer": "static",
+   "yaw": -56.283
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3778.2,
+   "y": 281.6,
+   "z": 2715.822,
+   "layer": "static",
+   "yaw": -54.97
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3776.806,
+   "y": 281.6,
+   "z": 2726.367,
+   "layer": "static",
+   "yaw": -56.874
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_Plot01/BLDN_09_Plot_01_Garage_02_Stucco",
+   "x": -3697.599,
+   "y": 281.6,
+   "z": 2696.49,
+   "layer": "static",
+   "yaw": -54.958
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3746.431,
+   "y": 281.6,
+   "z": 2754.981,
+   "layer": "static",
+   "yaw": -51.415
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3748.921,
+   "y": 281.6,
+   "z": 2765.044,
+   "layer": "static",
+   "yaw": -54.585
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_01/BLDN_09_LT_House_01_INT",
+   "x": -3739.429,
+   "y": 281.6,
+   "z": 2704.358,
+   "layer": "static",
+   "yaw": 128.374
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_Plot01/BLDN_09_Plot_01_Garage_01_Stucco",
+   "x": -3723.392,
+   "y": 281.6,
+   "z": 2718.798,
+   "layer": "static",
+   "yaw": 127.49
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3727.771,
+   "y": 281.6,
+   "z": 2735.811,
+   "layer": "static",
+   "yaw": 127.893
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3720.706,
+   "y": 281.6,
+   "z": 2796.107,
+   "layer": "static",
+   "yaw": -55.863
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3720.85,
+   "y": 281.6,
+   "z": 2806.51,
+   "layer": "static",
+   "yaw": -55.863
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3700.933,
+   "y": 281.6,
+   "z": 2821.376,
+   "layer": "static",
+   "yaw": -54.052
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3700.907,
+   "y": 281.6,
+   "z": 2831.825,
+   "layer": "static",
+   "yaw": -52.506
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3697.17,
+   "y": 281.6,
+   "z": 2765.579,
+   "layer": "static",
+   "yaw": 123.075
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_01/BLDN_09_LT_House_01_INT",
+   "x": -3673.838,
+   "y": 281.6,
+   "z": 2795.296,
+   "layer": "static",
+   "yaw": 125.902
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3666.921,
+   "y": 281.6,
+   "z": 2806.7,
+   "layer": "static",
+   "yaw": 126.257
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_01/BLDN_09_LT_House_01_INT",
+   "x": -3684.445,
+   "y": 281.6,
+   "z": 2856.634,
+   "layer": "static",
+   "yaw": -56.449
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/BLDN_HouseTownC2",
+   "x": -3659.281,
+   "y": 281.6,
+   "z": 2898.885,
+   "layer": "static",
+   "yaw": -52.18
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_01/BLDN_09_LT_House_01_INT",
+   "x": -3634.416,
+   "y": 281.6,
+   "z": 2849.486,
+   "layer": "static",
+   "yaw": 125.768
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/BLDN_HouseTownC2",
+   "x": -3624.426,
+   "y": 281.6,
+   "z": 2853.94,
+   "layer": "static",
+   "yaw": 126.479
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_01/BLDN_09_LT_House_01_INT",
+   "x": -3728.587,
+   "y": 281.6,
+   "z": 2668.081,
+   "layer": "static",
+   "yaw": -53.86
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_Plot01/BLDN_09_Plot_01_Garage_01_Stucco",
+   "x": -3711.027,
+   "y": 281.6,
+   "z": 2701.496,
+   "layer": "static",
+   "yaw": -55.016
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3681.591,
+   "y": 281.6,
+   "z": 2717.387,
+   "layer": "static",
+   "yaw": -52.163
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3694.085,
+   "y": 281.6,
+   "z": 2641.37,
+   "layer": "static",
+   "yaw": 123.295
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3695.892,
+   "y": 281.6,
+   "z": 2653.399,
+   "layer": "static",
+   "yaw": 127.985
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_01/BLDN_09_LT_House_01_INT",
+   "x": -3660.654,
+   "y": 281.6,
+   "z": 2686.674,
+   "layer": "static",
+   "yaw": 128.558
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3653.902,
+   "y": 281.6,
+   "z": 2698.265,
+   "layer": "static",
+   "yaw": 123.99
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3659.287,
+   "y": 281.6,
+   "z": 2751.248,
+   "layer": "static",
+   "yaw": -53.517
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_LT_House_01/BLDN_09_LT_House_01_INT",
+   "x": -3660.961,
+   "y": 281.6,
+   "z": 2762.838,
+   "layer": "static",
+   "yaw": -54.899
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3643.563,
+   "y": 281.6,
+   "z": 2721.959,
+   "layer": "static",
+   "yaw": 124.868
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_Plot01/BLDN_09_Plot_01_Garage_02_Stucco",
+   "x": -3694.612,
+   "y": 281.6,
+   "z": 2777.761,
+   "layer": "static",
+   "yaw": 123.635
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R09/DZ1/BLDN_09_Plot01/BLDN_09_Plot_01_Garage_01_Stucco",
+   "x": -3605.293,
+   "y": 281.6,
+   "z": 2753.12,
+   "layer": "static",
+   "yaw": 127.688
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_02_DH_SprMkt_01/BLDN_02_DH_SprMkt_01_Exterior",
+   "x": -3596.935,
+   "y": 281.6,
+   "z": 2823.627,
+   "layer": "static",
+   "yaw": -54.0
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3656.655,
+   "y": 281.6,
+   "z": 2627.169,
+   "layer": "static",
+   "yaw": -51.655
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3657.92,
+   "y": 281.6,
+   "z": 2638.754,
+   "layer": "static",
+   "yaw": -55.096
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/Bldg_ResidentialHouseC",
+   "x": -3642.845,
+   "y": 281.6,
+   "z": 2661.161,
+   "layer": "static",
+   "yaw": 35.083
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3625.689,
+   "y": 281.6,
+   "z": 2670.908,
+   "layer": "static",
+   "yaw": -55.866
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3660.947,
+   "y": 281.6,
+   "z": 2612.594,
+   "layer": "static",
+   "yaw": 124.594
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3642.863,
+   "y": 281.6,
+   "z": 2628.817,
+   "layer": "static",
+   "yaw": 128.852
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/Bldg_ResidentialHouseC",
+   "x": -3635.767,
+   "y": 281.6,
+   "z": 2631.803,
+   "layer": "static",
+   "yaw": -145.887
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3623.137,
+   "y": 281.6,
+   "z": 2654.666,
+   "layer": "static",
+   "yaw": 128.397
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3623.051,
+   "y": 281.6,
+   "z": 2663.869,
+   "layer": "static",
+   "yaw": 126.747
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3610.937,
+   "y": 281.6,
+   "z": 2702.433,
+   "layer": "static",
+   "yaw": -51.038
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3590.845,
+   "y": 281.6,
+   "z": 2717.225,
+   "layer": "static",
+   "yaw": -54.616
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3590.739,
+   "y": 281.6,
+   "z": 2728.694,
+   "layer": "static",
+   "yaw": -54.839
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/Bldg_ResidentialHouseC",
+   "x": -3595.739,
+   "y": 281.6,
+   "z": 2687.521,
+   "layer": "static",
+   "yaw": -142.142
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3590.118,
+   "y": 281.6,
+   "z": 2710.68,
+   "layer": "static",
+   "yaw": 123.166
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/Bldg_ResidentialHouseC",
+   "x": -3570.921,
+   "y": 281.6,
+   "z": 2720.167,
+   "layer": "static",
+   "yaw": -145.021
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/Bldg_ResidentialHouseC",
+   "x": -3556.337,
+   "y": 281.6,
+   "z": 2780.369,
+   "layer": "static",
+   "yaw": 36.076
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3537.199,
+   "y": 281.6,
+   "z": 2791.398,
+   "layer": "static",
+   "yaw": -51.485
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3537.771,
+   "y": 281.6,
+   "z": 2800.17,
+   "layer": "static",
+   "yaw": -51.208
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_02/BLDN_DH_BeachHouse_02",
+   "x": -3547.448,
+   "y": 281.6,
+   "z": 2755.867,
+   "layer": "static",
+   "yaw": 127.889
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Rural/R02/DZ1/BLDN_DH_BeachHouse_01/BLDN_DH_BeachHouse_01",
+   "x": -3548.699,
+   "y": 281.6,
+   "z": 2767.956,
+   "layer": "static",
+   "yaw": 125.135
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Jawbreaker/Buildings/Bldg_ResidentialHouseC",
+   "x": -3528.499,
+   "y": 281.6,
+   "z": 2777.217,
+   "layer": "static",
+   "yaw": -145.436
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3809.826,
+   "y": 281.6,
+   "z": 2725.458,
+   "layer": "static",
+   "yaw": -125.664
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3772.707,
+   "y": 281.6,
+   "z": 2776.547,
+   "layer": "static",
+   "yaw": -152.243
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3721.003,
+   "y": 281.6,
+   "z": 2847.713,
+   "layer": "static",
+   "yaw": 74.145
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3786.294,
+   "y": 281.6,
+   "z": 2726.833,
+   "layer": "static",
+   "yaw": 54.714
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3775.766,
+   "y": 281.6,
+   "z": 2741.324,
+   "layer": "static",
+   "yaw": -84.754
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3755.138,
+   "y": 281.6,
+   "z": 2769.715,
+   "layer": "static",
+   "yaw": -151.238
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3722.126,
+   "y": 281.6,
+   "z": 2815.151,
+   "layer": "static",
+   "yaw": -107.463
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3678.793,
+   "y": 281.6,
+   "z": 2874.794,
+   "layer": "static",
+   "yaw": 21.224
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3666.952,
+   "y": 281.6,
+   "z": 2891.093,
+   "layer": "static",
+   "yaw": 140.742
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3724.475,
+   "y": 281.6,
+   "z": 2715.335,
+   "layer": "static",
+   "yaw": 129.158
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3684.773,
+   "y": 281.6,
+   "z": 2769.981,
+   "layer": "static",
+   "yaw": -147.916
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3734.402,
+   "y": 281.6,
+   "z": 2670.658,
+   "layer": "static",
+   "yaw": -131.656
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3725.88,
+   "y": 281.6,
+   "z": 2682.387,
+   "layer": "static",
+   "yaw": 58.429
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3716.052,
+   "y": 281.6,
+   "z": 2695.915,
+   "layer": "static",
+   "yaw": 54.455
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3707.346,
+   "y": 281.6,
+   "z": 2707.898,
+   "layer": "static",
+   "yaw": -45.24
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3696.229,
+   "y": 281.6,
+   "z": 2723.198,
+   "layer": "static",
+   "yaw": 125.06
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3678.694,
+   "y": 281.6,
+   "z": 2650.75,
+   "layer": "static",
+   "yaw": -5.427
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3654.379,
+   "y": 281.6,
+   "z": 2684.217,
+   "layer": "static",
+   "yaw": -173.65
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3602.306,
+   "y": 281.6,
+   "z": 2755.889,
+   "layer": "static",
+   "yaw": 81.664
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3583.962,
+   "y": 281.6,
+   "z": 2781.137,
+   "layer": "static",
+   "yaw": -57.443
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3573.479,
+   "y": 281.6,
+   "z": 2795.567,
+   "layer": "static",
+   "yaw": 30.52
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3632.135,
+   "y": 281.6,
+   "z": 2683.819,
+   "layer": "static",
+   "yaw": -34.253
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3598.359,
+   "y": 281.6,
+   "z": 2730.308,
+   "layer": "static",
+   "yaw": -162.482
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3589.514,
+   "y": 281.6,
+   "z": 2742.482,
+   "layer": "static",
+   "yaw": -126.117
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3648.023,
+   "y": 281.6,
+   "z": 2607.9,
+   "layer": "static",
+   "yaw": -149.994
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3635.542,
+   "y": 281.6,
+   "z": 2625.079,
+   "layer": "static",
+   "yaw": -179.406
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3624.812,
+   "y": 281.6,
+   "z": 2639.848,
+   "layer": "static",
+   "yaw": 158.445
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3615.722,
+   "y": 281.6,
+   "z": 2652.359,
+   "layer": "static",
+   "yaw": 62.045
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3609.098,
+   "y": 281.6,
+   "z": 2630.461,
+   "layer": "static",
+   "yaw": -20.424
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3596.919,
+   "y": 281.6,
+   "z": 2647.224,
+   "layer": "static",
+   "yaw": 159.163
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3570.416,
+   "y": 281.6,
+   "z": 2683.703,
+   "layer": "static",
+   "yaw": -37.07
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3561.461,
+   "y": 281.6,
+   "z": 2696.029,
+   "layer": "static",
+   "yaw": 51.472
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3527.111,
+   "y": 281.6,
+   "z": 2743.307,
+   "layer": "static",
+   "yaw": -3.646
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3514.967,
+   "y": 281.6,
+   "z": 2760.021,
+   "layer": "static",
+   "yaw": -174.382
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3505.144,
+   "y": 281.6,
+   "z": 2773.542,
+   "layer": "static",
+   "yaw": -100.026
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3496.823,
+   "y": 281.6,
+   "z": 2784.994,
+   "layer": "static",
+   "yaw": 6.51
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3863.671,
+   "y": 281.6,
+   "z": 2736.007,
+   "layer": "static",
+   "yaw": -76.189
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3842.866,
+   "y": 281.6,
+   "z": 2720.891,
+   "layer": "static",
+   "yaw": 14.252
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3794.495,
+   "y": 281.6,
+   "z": 2685.747,
+   "layer": "static",
+   "yaw": -65.168
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3779.458,
+   "y": 281.6,
+   "z": 2674.822,
+   "layer": "static",
+   "yaw": -154.586
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3717.385,
+   "y": 281.6,
+   "z": 2629.723,
+   "layer": "static",
+   "yaw": -131.602
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3854.933,
+   "y": 281.6,
+   "z": 2752.192,
+   "layer": "static",
+   "yaw": 85.837
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3714.293,
+   "y": 281.6,
+   "z": 2650.01,
+   "layer": "static",
+   "yaw": -6.321
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3822.761,
+   "y": 281.6,
+   "z": 2828.252,
+   "layer": "static",
+   "yaw": 92.014
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3808.496,
+   "y": 281.6,
+   "z": 2817.888,
+   "layer": "static",
+   "yaw": -46.606
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3790.127,
+   "y": 281.6,
+   "z": 2804.542,
+   "layer": "static",
+   "yaw": 105.501
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3773.465,
+   "y": 281.6,
+   "z": 2792.436,
+   "layer": "static",
+   "yaw": 94.768
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3731.927,
+   "y": 281.6,
+   "z": 2762.257,
+   "layer": "static",
+   "yaw": -12.36
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3716.478,
+   "y": 281.6,
+   "z": 2751.033,
+   "layer": "static",
+   "yaw": 137.386
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3682.683,
+   "y": 281.6,
+   "z": 2726.479,
+   "layer": "static",
+   "yaw": 1.782
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3667.601,
+   "y": 281.6,
+   "z": 2715.522,
+   "layer": "static",
+   "yaw": 15.0
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3795.95,
+   "y": 281.6,
+   "z": 2831.306,
+   "layer": "static",
+   "yaw": 53.807
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3706.154,
+   "y": 281.6,
+   "z": 2766.065,
+   "layer": "static",
+   "yaw": -178.426
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3757.212,
+   "y": 281.6,
+   "z": 2879.67,
+   "layer": "static",
+   "yaw": -72.829
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3738.215,
+   "y": 281.6,
+   "z": 2865.867,
+   "layer": "static",
+   "yaw": -122.652
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3609.679,
+   "y": 281.6,
+   "z": 2772.481,
+   "layer": "static",
+   "yaw": -92.442
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3576.734,
+   "y": 281.6,
+   "z": 2748.545,
+   "layer": "static",
+   "yaw": 96.758
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3749.651,
+   "y": 281.6,
+   "z": 2896.709,
+   "layer": "static",
+   "yaw": 167.882
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3671.007,
+   "y": 281.6,
+   "z": 2839.571,
+   "layer": "static",
+   "yaw": -19.589
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3728.93,
+   "y": 281.6,
+   "z": 2957.399,
+   "layer": "static",
+   "yaw": 50.655
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3713.203,
+   "y": 281.6,
+   "z": 2945.973,
+   "layer": "static",
+   "yaw": 0.627
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3641.318,
+   "y": 281.6,
+   "z": 2893.746,
+   "layer": "static",
+   "yaw": 141.444
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3620.294,
+   "y": 281.6,
+   "z": 2878.471,
+   "layer": "static",
+   "yaw": 154.099
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3556.795,
+   "y": 281.6,
+   "z": 2832.336,
+   "layer": "static",
+   "yaw": -41.664
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3718.214,
+   "y": 281.6,
+   "z": 2972.147,
+   "layer": "static",
+   "yaw": 17.811
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3699.345,
+   "y": 281.6,
+   "z": 2958.438,
+   "layer": "static",
+   "yaw": -127.983
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3684.085,
+   "y": 281.6,
+   "z": 2947.351,
+   "layer": "static",
+   "yaw": 45.832
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3667.321,
+   "y": 281.6,
+   "z": 2935.171,
+   "layer": "static",
+   "yaw": -93.948
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3616.051,
+   "y": 281.6,
+   "z": 2897.922,
+   "layer": "static",
+   "yaw": 60.24
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3566.9,
+   "y": 281.6,
+   "z": 2862.211,
+   "layer": "static",
+   "yaw": -33.747
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Desert/R17/DZ1/MISC_R17_Cactus_01/MISC_R17_Cactus_01",
+   "x": -3545.894,
+   "y": 281.6,
+   "z": 2846.949,
+   "layer": "static",
+   "yaw": 69.267
+  },
+  {
+   "bp": "Levels/HP2/WorldAssets/Common/vegetation/Trees/DZ1/TREE_WO_JoshuaA_DZ1/TREE_WO_JoshuaA_DZ1",
+   "x": -3516.505,
+   "y": 281.6,
+   "z": 2825.597,
+   "layer": "static",
+   "yaw": 93.009
+  }
+ ]
+}
