@@ -41,8 +41,41 @@ tail past the profile points is mapped only in part. Reader: `scripts/airoad.py`
 Havok 2012 `hkpStaticCompoundShape`; R18_SL4: 435 instances x 64 B from 0x590 {translation (x, y, z,
 w), rotation (quaternion), scale, extra}, in the order of the group members' `PhysicsPartRange`.
 
-## The terrain streaming tree: `levels/hp2/hp2_terrain/hp2_terrain.streamingtree_win32`
+## The terrain streaming tree: `levels/hp2/hp2_terrain/hp2_terrain.streamingtree_win32` (decoded 02.12)
 
-3.9 MB, the county -8192..8192 in x and z. Names 3311 chunks (43 MB): 33800 B ones are BC1 tiles
-(260 x 260 px), variable-size ones hold several sections (a u16 heightfield, BC-like mask blocks). Not
-decoded yet - needed to paint the terrain masks (grass under roads) and for heights away from roads.
+3 953 262 B. Reader: `scripts/terrain.py`.
+
+    0x00..0x83   header: ... f32 bounds at 0x6c: min (-8192, 0.156, -8192), max (8192, 1568.2, 8192)
+    0x84..       node data (not needed so far)
+    the table, to the file's end, one record a node:
+        u32 size, guid chunk          the node's main chunk
+        u8 k, k x (u32 size, guid)    more chunks (k is 0 or 1)
+        u16 flags                     256: the node has four children; 0: a leaf
+
+2315 nodes, 3313 chunks (271 MB). The table starts where a parse runs exactly to the file's end (the
+earliest such place). The nodes are 7 quadtrees one after another, each in pre-order, the children in
+the order (x0,z0) (x1,z0) (x1,z1) (x0,z1):
+
+| tree | square |
+|---|---|
+| 0 | 4096 m from (-8192, -8192) |
+| 1 | 4096 m from (-4096, -8192) |
+| 2 | 4096 m from (-4096, -4096) |
+| 3 | 4096 m from (-8192, -4096) |
+| 4 | 8192 m from (0, -8192) |
+| 5 | 8192 m from (0, 0) |
+| 6 | 8192 m from (-8192, 0) |
+
+Found by matching 36 nodes' heightfields with the terrain decals' 3D vertices (heights to the millimetre):
+36 of 36 agree; the county assembled from all of them has no seams.
+
+A node's main chunk (1919 of them; the others are 33800-byte BC1 colour tiles):
+
+    u16 heightfield[133][133]   129 x 129 samples and a border of 2; row = z, column = x, both rising;
+                                spacing = node size / 128 (a 256 m leaf: 2 m); metres = value / 32;
+                                0x07FF: no terrain (outside the county)
+    then u16 (min, max) pairs   per block, for culling
+    then more sections          BC-like blocks: the layer masks (grass, stones) - next to decode
+
+Checked: the lake bed at (-3957.55, 2746.0) 281.656 m against the decal's 281.661; R18's 22 342 road
+triangles lie 0.06 m over the terrain (median), 90% within 0.06 m of that.
