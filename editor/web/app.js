@@ -1,0 +1,686 @@
+// TurboMapEditor: a top view of Redview County to place buildings and road pieces, open areas, and
+// build the .fbmod. World axes: x east, z north (the map's up), y height. Yaw in degrees, clockwise
+// seen from above (0 = forward to +z, 90 = to +x) - RoadTool's: right (cos, 0, -sin), forward (sin, 0, cos).
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const D2R = Math.PI / 180;
+
+const S = {
+  projectId: null,
+  project: null,
+  catalog: [],
+  byName: new Map(),
+  data: {},              // ai, roads, objects, areas
+  paths: {},             // Path2D in world units
+  view: { cx: -3700, cz: 2900, s: 1 },
+  sel: new Set(),
+  placing: null,         // a catalog item to put down
+  ghostYaw: 0,
+  mouse: { x: 0, y: 0, wx: 0, wz: 0, inside: false },
+  drag: null,            // {kind: "pan"|"move"|"box", ...}
+  space: false,
+  undo: [],
+  redo: [],
+  dirty: false,
+  layers: { ai: true, roads: true, objects: true, walls: true, oob: true, grid: true, labels: true },
+  tool: { ok: false },
+  group: "building",
+};
+
+// ------------------------------------------------------------------ math
+function basis(o) {
+  if (o.rot) return { r: o.rot.slice(0, 3), u: o.rot.slice(3, 6), f: o.rot.slice(6, 9) };
+  const a = (o.yaw || 0) * D2R, c = Math.cos(a), s = Math.sin(a);
+  return { r: [c, 0, -s], u: [0, 1, 0], f: [s, 0, c] };
+}
+function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function rodrigues(v, k, th) {
+  const c = Math.cos(th), s = Math.sin(th), kv = cross(k, v), kd = dot(k, v) * (1 - c);
+  return [v[0] * c + kv[0] * s + k[0] * kd, v[1] * c + kv[1] * s + k[1] * kd, v[2] * c + kv[2] * s + k[2] * kd];
+}
+function axisOf(o) { const it = S.byName.get(o.bp); return it && it.axis != null ? it.axis : 0; }
+// a tilted object (a ramp): yaw, then pitched along its long axis (the planner's way: Rodrigues about
+// the horizontal axis across it), so its far end rises by pitch degrees
+function setPose(o, yaw, pitch) {
+  o.yaw = norm(yaw);
+  if (!pitch) { delete o.rot; delete o.pitch; return; }
+  o.pitch = pitch;
+  const a = o.yaw * D2R, c = Math.cos(a), s = Math.sin(a);
+  const R = { r: [c, 0, -s], u: [0, 1, 0], f: [s, 0, c] };
+  const h = (o.yaw + axisOf(o)) * D2R, dw = [Math.sin(h), 0, Math.cos(h)];
+  let k = cross(dw, [0, 1, 0]); const n = Math.hypot(...k); k = k.map((v) => v / n);
+  const th = pitch * D2R;
+  o.rot = [...rodrigues(R.r, k, th), ...rodrigues(R.u, k, th), ...rodrigues(R.f, k, th)];
+}
+function poseOf(o) {
+  if (!o.rot) return { yaw: o.yaw || 0, pitch: 0 };
+  const b = basis(o), h = axisOf(o) * D2R;
+  const v = [0, 1, 2].map((i) => Math.sin(h) * b.r[i] + Math.cos(h) * b.f[i]);
+  const pitch = Math.asin(Math.max(-1, Math.min(1, v[1]))) / D2R;
+  const yaw = Math.atan2(v[0], v[2]) / D2R - axisOf(o);
+  return { yaw: norm(yaw), pitch: Math.abs(pitch) < 1e-4 ? 0 : pitch };
+}
+function norm(a) { a = ((a + 180) % 360 + 360) % 360 - 180; return Math.round(a * 1000) / 1000; }
+function outlineLocal(o) {
+  const it = S.byName.get(o.bp);
+  if (it && it.poly) { const p = it.poly, out = []; for (let i = 0; i < p.length; i += 2) out.push([p[i], p[i + 1]]); return out; }
+  const b = it ? it.box : [-5, 0, -5, 5, 5, 5];
+  return [[b[0], b[2]], [b[3], b[2]], [b[3], b[5]], [b[0], b[5]]];
+}
+function footprint(o) {
+  const b = basis(o);
+  return outlineLocal(o).map(([lx, lz]) => [o.x + lx * b.r[0] + lz * b.f[0], o.z + lx * b.r[2] + lz * b.f[2]]);
+}
+function inPoly(x, z, P) {
+  let inside = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, zi] = P[i], [xj, zj] = P[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function center(P) { let x = 0, z = 0; for (const p of P) { x += p[0]; z += p[1]; } return [x / P.length, z / P.length]; }
+
+// ------------------------------------------------------------------ view
+const canvas = $("map"), ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1; W = r.width; H = r.height;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  draw();
+}
+function toWorld(px, py) { const v = S.view; return [(px - W / 2) / v.s + v.cx, -(py - H / 2) / v.s + v.cz]; }
+function toScreen(x, z) { const v = S.view; return [(x - v.cx) * v.s + W / 2, -(z - v.cz) * v.s + H / 2]; }
+function worldTransform() { const v = S.view; ctx.setTransform(DPR * v.s, 0, 0, -DPR * v.s, DPR * (W / 2 - v.cx * v.s), DPR * (H / 2 + v.cz * v.s)); }
+function screenTransform() { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+let pending = false;
+function draw() { if (!pending) { pending = true; requestAnimationFrame(render); } }
+
+// ------------------------------------------------------------------ map data
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function loadData() {
+  const [catalog, ai, roads, objects, areas] = await Promise.all(
+    ["catalog", "ai_roads", "r18_roads", "r18_objects", "areas"].map((n) => getJSON(`/data/${n}.json`)));
+  S.catalog = catalog; S.byName = new Map(catalog.map((i) => [i.name, i]));
+  S.data = { ai, roads, objects, areas };
+  S.areaBy = new Map(areas.map((a) => [a.area, a]));
+  const aiOn = new Path2D(), aiOff = new Path2D();
+  for (const l of ai) {
+    const p = l.p, path = l.off ? aiOff : aiOn;
+    path.moveTo(p[0], p[1]);
+    for (let i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1]);
+  }
+  const rp = new Path2D(), t = roads.xz;
+  for (let i = 0; i < t.length; i += 6) { rp.moveTo(t[i], t[i + 1]); rp.lineTo(t[i + 2], t[i + 3]); rp.lineTo(t[i + 4], t[i + 5]); rp.closePath(); }
+  const op = new Path2D();
+  for (const o of objects) {
+    if (o.sx < 0.5 && o.sz < 0.5) continue;
+    if (o.sx > 80 || o.sz > 80) continue;          // ground lots, effect volumes: they would hide the map
+    const a = o.yaw * D2R, c = Math.cos(a), s = Math.sin(a), hx = o.sx / 2, hz = o.sz / 2;
+    const pts = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([lx, lz]) => [o.x + lx * c + lz * s, o.z - lx * s + lz * c]);
+    op.moveTo(...pts[0]); for (let i = 1; i < 4; i++) op.lineTo(...pts[i]); op.closePath();
+  }
+  S.paths = { aiOn, aiOff, roads: rp, objects: op };
+  // where the heights come from: road triangles' middles, then the placed objects
+  const n = t.length / 6, hx = new Float32Array(n), hz = new Float32Array(n);
+  for (let i = 0; i < n; i++) { hx[i] = (t[6 * i] + t[6 * i + 2] + t[6 * i + 4]) / 3; hz[i] = (t[6 * i + 1] + t[6 * i + 3] + t[6 * i + 5]) / 3; }
+  S.heights = { hx, hz, hy: roads.y };
+  for (const a of areas) {
+    const wp = new Path2D(), ob = new Path2D();
+    for (const w of a.walls) { const p = w.p; wp.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) wp.lineTo(p[i], p[i + 1]); }
+    for (const w of a.oobShapes) { const p = w.p; ob.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ob.lineTo(p[i], p[i + 1]); ob.closePath(); }
+    a._walls = wp; a._oob = ob;
+  }
+}
+function heightAt(x, z) {
+  const h = S.heights;
+  let best = 1e18, y = null;
+  if (h) for (let i = 0; i < h.hx.length; i++) {
+    const d = (h.hx[i] - x) ** 2 + (h.hz[i] - z) ** 2;
+    if (d < best) { best = d; y = h.hy[i]; }
+  }
+  if (y !== null && best < 80 * 80) return { y, from: "droga" };
+  let bo = 1e18, oy = null;
+  for (const o of S.data.objects || []) { const d = (o.x - x) ** 2 + (o.z - z) ** 2; if (d < bo) { bo = d; oy = o.y; } }
+  if (oy !== null && bo < 150 * 150) return { y: oy, from: "obiekt" };
+  return { y: S.project ? S.project.ground || 0 : 0, from: "projekt" };
+}
+
+// ------------------------------------------------------------------ drawing
+function render() {
+  pending = false;
+  screenTransform();
+  ctx.fillStyle = "#2b2820"; ctx.fillRect(0, 0, W, H);
+  const v = S.view, px = 1 / v.s;
+  worldTransform();
+  if (S.layers.grid) drawGrid(px);
+  if (S.layers.ai && S.paths.aiOn) {
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(120,110,90,.55)"; ctx.lineWidth = Math.max(12, 2.2 * px); ctx.stroke(S.paths.aiOn);
+    ctx.strokeStyle = "rgba(214,205,182,.55)"; ctx.lineWidth = Math.max(1.2 * px, 7); ctx.stroke(S.paths.aiOn);
+    ctx.setLineDash([6 * px, 6 * px]); ctx.strokeStyle = "rgba(190,170,120,.35)"; ctx.lineWidth = 1.2 * px; ctx.stroke(S.paths.aiOff); ctx.setLineDash([]);
+  }
+  if (S.layers.roads && S.paths.roads && v.s > 0.08) { ctx.fillStyle = "#4a4d52"; ctx.fill(S.paths.roads); }
+  if (S.layers.objects && S.paths.objects && v.s > 0.12) {
+    ctx.fillStyle = "rgba(150,140,120,.35)"; ctx.fill(S.paths.objects);
+    ctx.strokeStyle = "rgba(200,190,170,.45)"; ctx.lineWidth = px; ctx.stroke(S.paths.objects);
+  }
+  drawAreas(px);
+  drawProject(px);
+  drawGhost(px);
+  screenTransform();
+  if (S.drag && S.drag.kind === "box") {
+    const d = S.drag; ctx.strokeStyle = "#ffcf70"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1;
+    ctx.strokeRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0); ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(242,163,58,.08)"; ctx.fillRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0);
+  }
+  if (S.layers.labels) drawLabels();
+  drawScale();
+  hud();
+}
+function drawGrid(px) {
+  const v = S.view, [x0, z1] = toWorld(0, 0), [x1, z0] = toWorld(W, H);
+  const steps = [10, 50, 100, 500, 1000, 5000];
+  const step = steps.find((s) => s * v.s > 60) || 5000;
+  ctx.lineWidth = px; ctx.strokeStyle = "rgba(255,255,255,.05)";
+  ctx.beginPath();
+  for (let x = Math.floor(x0 / step) * step; x < x1; x += step) { ctx.moveTo(x, z0); ctx.lineTo(x, z1); }
+  for (let z = Math.floor(z0 / step) * step; z < z1; z += step) { ctx.moveTo(x0, z); ctx.lineTo(x1, z); }
+  ctx.stroke();
+}
+function drawAreas(px) {
+  if (!S.data.areas || !S.project) return;
+  const op = S.project.open || {}, walls = new Set(op.walls || []), oob = new Set(op.oob || []);
+  for (const a of S.data.areas) {
+    if (S.layers.oob && a.oobShapes.length) {
+      ctx.lineWidth = 2 * px; ctx.setLineDash([10 * px, 6 * px]);
+      ctx.strokeStyle = oob.has(a.area) ? "rgba(95,207,138,.8)" : "rgba(242,163,58,.75)";
+      ctx.stroke(a._oob); ctx.setLineDash([]);
+    }
+    if (S.layers.walls && a.walls.length) {
+      ctx.lineWidth = Math.max(2.5 * px, 0.8);
+      ctx.strokeStyle = walls.has(a.area) ? "rgba(95,207,138,.9)" : "rgba(239,91,91,.9)";
+      ctx.stroke(a._walls);
+    }
+  }
+  if (S.hoverArea && S.hoverArea.box) {
+    const b = S.hoverArea.box; ctx.strokeStyle = "rgba(111,168,220,.9)"; ctx.lineWidth = 2 * px;
+    ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+  }
+}
+const COLORS = { building: ["#d9a55b", "#f2c27c"], road: ["#5b6a7d", "#8ea3bd"], tree: ["#5f9b5f", "#88c488"], prop: ["#9b7fb8", "#c3a6e0"] };
+function colorOf(o) {
+  const it = S.byName.get(o.bp);
+  if (!it) return ["#888", "#bbb"];
+  if (it.status === "blocked") return ["#c0392b", "#ff6b5b"];
+  if (it.status === "farview") return ["#8e5bbf", "#c59af0"];
+  return COLORS[it.group] || COLORS.prop;
+}
+function drawProject(px) {
+  if (!S.project) return;
+  const objs = S.project.objects;
+  // roads first, then the rest
+  const order = objs.map((o, i) => i).sort((a, b) => (objs[a].layer === "roads" ? 0 : 1) - (objs[b].layer === "roads" ? 0 : 1));
+  for (const i of order) {
+    const o = objs[i], P = footprint(o), [fill, line] = colorOf(o), sel = S.sel.has(i);
+    ctx.beginPath(); ctx.moveTo(...P[0]); for (let k = 1; k < P.length; k++) ctx.lineTo(...P[k]); ctx.closePath();
+    ctx.globalAlpha = o.layer === "roads" ? 0.85 : 0.75; ctx.fillStyle = fill; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.lineWidth = (sel ? 2.5 : 1) * px; ctx.strokeStyle = sel ? "#ffffff" : line; ctx.stroke();
+    if (S.view.s > 0.6) {               // the front: a short tick from the middle along forward
+      const b = basis(o), [cx, cz] = center(P), len = Math.min(6, 30 * px * 2);
+      ctx.beginPath(); ctx.moveTo(cx, cz); ctx.lineTo(cx + b.f[0] * len, cz + b.f[2] * len);
+      ctx.lineWidth = 1.5 * px; ctx.strokeStyle = sel ? "#fff" : "rgba(0,0,0,.45)"; ctx.stroke();
+    }
+  }
+}
+function drawGhost(px) {
+  if (!S.placing || !S.mouse.inside) return;
+  const [x, z] = snapXZ(S.mouse.wx, S.mouse.wz);
+  const g = { bp: S.placing.name, x, z, yaw: S.ghostYaw };
+  const P = footprint(g);
+  ctx.beginPath(); ctx.moveTo(...P[0]); for (let k = 1; k < P.length; k++) ctx.lineTo(...P[k]); ctx.closePath();
+  ctx.fillStyle = "rgba(242,163,58,.35)"; ctx.fill(); ctx.setLineDash([5 * px, 4 * px]);
+  ctx.strokeStyle = "#ffcf70"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+}
+function drawLabels() {
+  if (!S.project || S.view.s < 1.1) return;
+  ctx.font = "11px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  S.project.objects.forEach((o, i) => {
+    if (o.layer === "roads") return;
+    const it = S.byName.get(o.bp);
+    if (it && it.group !== "building") return;
+    if (it && Math.min(it.box[3] - it.box[0], it.box[5] - it.box[2]) * S.view.s < 34 && !S.sel.has(i)) return;
+    const [cx, cz] = center(footprint(o)), [sx, sy] = toScreen(cx, cz);
+    if (sx < -50 || sy < -20 || sx > W + 50 || sy > H + 20) return;
+    const name = short(it ? it.id : o.bp.split("/").pop());
+    ctx.fillStyle = S.sel.has(i) ? "#fff" : "rgba(20,18,14,.85)"; ctx.fillText(name, sx, sy);
+  });
+}
+function short(n) {
+  return n.replace(/^(BLDN|BLDG|Bldg|MISC|TREE|VCL|BRDG)_/i, "").replace(/^R?\d\d[a-z]?_/i, "")
+    .replace(/^(DH|LT|GD|WO|RR|LS|JA|ER\d\d|P\d\d)_/i, "").replace(/_(\d\d)$/, " $1").replace(/_/g, " ").slice(0, 28);
+}
+function drawScale() {
+  const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000], m = steps.find((s) => s * S.view.s > 80) || 5000;
+  const len = m * S.view.s, x = W - len - 16, y = H - 18;
+  ctx.strokeStyle = "#e6e2d8"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5); ctx.stroke();
+  ctx.fillStyle = "#e6e2d8"; ctx.font = "11px Consolas, monospace"; ctx.textAlign = "center"; ctx.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, x + len / 2, y - 9);
+}
+function hud() {
+  $("hudPos").textContent = `x ${S.mouse.wx.toFixed(1)}  z ${S.mouse.wz.toFixed(1)}`;
+  $("hudZoom").textContent = `${S.view.s >= 1 ? S.view.s.toFixed(1) : S.view.s.toFixed(2)} px/m`;
+  $("hudMode").textContent = S.placing ? `stawianie: ${short(S.placing.id)} (Q/E obrót, Esc koniec)` : "";
+}
+
+// ------------------------------------------------------------------ project
+function pushUndo() {
+  S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open }));
+  if (S.undo.length > 150) S.undo.shift();
+  S.redo = [];
+  setDirty(true);
+}
+function restore(snap) { const s = JSON.parse(snap); S.project.objects = s.objects; S.project.open = s.open; S.sel.clear(); refreshAll(); }
+function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.undo.pop()); setDirty(true); }
+function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.redo.pop()); setDirty(true); }
+function setDirty(d) { S.dirty = d; $("dirty").hidden = !d; }
+
+async function loadProjects(select) {
+  const list = await getJSON("/api/projects");
+  const sel = $("projectSelect"); sel.innerHTML = "";
+  for (const p of list) { const o = document.createElement("option"); o.value = p.id; o.textContent = `${p.name} (${p.objects})`; sel.appendChild(o); }
+  const add = document.createElement("option"); add.value = "__new"; add.textContent = "+ nowy projekt…"; sel.appendChild(add);
+  const want = select || localStorage.getItem("tme.project") || (list[0] && list[0].id);
+  if (want && list.some((p) => p.id === want)) { sel.value = want; await openProject(want); }
+  else if (!list.length) await newProject();
+}
+async function openProject(id) {
+  if (S.dirty && !confirm("Niezapisane zmiany przepadną. Otworzyć inny projekt?")) { $("projectSelect").value = S.projectId; return; }
+  S.project = await getJSON(`/api/project/${id}`);
+  S.project.open = Object.assign({ walls: [], oob: [], streaming: false, drivable: false }, S.project.open || {});
+  S.project.objects = S.project.objects || [];
+  for (const o of S.project.objects) if (o.rot && o.pitch == null) { const p = poseOf(o); o.yaw = p.yaw; o.pitch = p.pitch; }
+  S.projectId = id; localStorage.setItem("tme.project", id);
+  S.sel.clear(); S.undo = []; S.redo = []; setDirty(false);
+  $("projName").value = S.project.name || ""; $("projVersion").value = S.project.version || "0.1";
+  $("projDesc").value = S.project.description || ""; $("extraLines").value = (S.project.extra || []).join("\n");
+  $("optStreaming").checked = !!S.project.open.streaming; $("optDrivable").checked = !!S.project.open.drivable;
+  fit(); refreshAll();
+}
+async function newProject() {
+  const name = prompt("Nazwa nowego moda (np. TurboRivals Desert Town):", "TurboRivals New Map");
+  if (!name) { $("projectSelect").value = S.projectId || ""; return; }
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "map";
+  const p = {
+    format: 1, name, version: "0.1", description: `${name}: made with TurboMapEditor.`, area: "r18_sl4",
+    layers: { static: "levels/hp2/r18_sl4/layer2_r18_sl4_dz1_static", roads: "levels/hp2/r18_sl4/layer13_r18_sl4_streamedroadmesh" },
+    ground: 281.7, open: { walls: [], oob: [], streaming: false, drivable: false }, hide: { meshes: [], collision: [] }, extra: [], objects: [],
+  };
+  await getJSON(`/api/project/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
+  setDirty(false); await loadProjects(id);
+}
+function collect() {
+  const p = S.project;
+  p.name = $("projName").value.trim() || p.name; p.version = $("projVersion").value.trim() || p.version;
+  p.description = $("projDesc").value; p.extra = $("extraLines").value.split("\n").map((l) => l.trim()).filter(Boolean);
+  p.open.streaming = $("optStreaming").checked; p.open.drivable = $("optDrivable").checked;
+  const out = JSON.parse(JSON.stringify(p));
+  for (const o of out.objects) { if (!o.pitch) { delete o.pitch; delete o.rot; } }
+  return out;
+}
+async function save(quiet) {
+  if (!S.project) return;
+  await getJSON(`/api/project/${S.projectId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collect()) });
+  setDirty(false); if (!quiet) toast("Zapisano");
+}
+
+// ------------------------------------------------------------------ editing
+function snapXZ(x, z) {
+  if (!$("snapGrid").checked) return [x, z];
+  const st = parseFloat($("snapStep").value) || 1;
+  return [Math.round(x / st) * st, Math.round(z / st) * st];
+}
+function rotStep() { return $("snapRot").checked ? parseFloat($("rotStep").value) || 15 : 5; }
+function place(x, z) {
+  const it = S.placing;
+  if (it.status === "blocked") { toast("Ten budynek wysypuje grę (lista zablokowanych)", true); return; }
+  pushUndo();
+  [x, z] = snapXZ(x, z);
+  const h = heightAt(x, z), road = it.group === "road";
+  const o = { bp: it.name, x: r3(x), y: r3(h.y + (road ? 0.3 : -0.1)), z: r3(z), yaw: norm(S.ghostYaw), layer: road ? "roads" : "static" };
+  S.project.objects.push(o);
+  S.sel = new Set([S.project.objects.length - 1]);
+  refreshAll();
+}
+function r3(v) { return Math.round(v * 1000) / 1000; }
+function selected() { return [...S.sel].map((i) => S.project.objects[i]); }
+function rotateSel(delta) {
+  if (S.placing) { S.ghostYaw = norm(S.ghostYaw + delta); draw(); return; }
+  const objs = selected(); if (!objs.length) return;
+  pushUndo();
+  let cx = 0, cz = 0; for (const o of objs) { cx += o.x; cz += o.z; } cx /= objs.length; cz /= objs.length;
+  const a = delta * D2R, c = Math.cos(a), s = Math.sin(a);
+  for (const o of objs) {
+    if (objs.length > 1) { const dx = o.x - cx, dz = o.z - cz; o.x = r3(cx + dx * c + dz * s); o.z = r3(cz - dx * s + dz * c); }
+    setPose(o, (o.yaw || 0) + delta, o.pitch || 0);
+  }
+  refreshAll();
+}
+function moveSel(dx, dz) { const objs = selected(); if (!objs.length) return; pushUndo(); for (const o of objs) { o.x = r3(o.x + dx); o.z = r3(o.z + dz); } refreshAll(); }
+function deleteSel() {
+  if (!S.sel.size) return; pushUndo();
+  S.project.objects = S.project.objects.filter((o, i) => !S.sel.has(i)); S.sel.clear(); refreshAll();
+}
+function duplicateSel() {
+  const objs = selected(); if (!objs.length) return; pushUndo();
+  const start = S.project.objects.length;
+  for (const o of objs) { const c = JSON.parse(JSON.stringify(o)); c.x = r3(c.x + 8); c.z = r3(c.z - 8); S.project.objects.push(c); }
+  S.sel = new Set(objs.map((o, k) => start + k)); refreshAll();
+}
+function groundSel() {
+  const objs = selected(); if (!objs.length) return; pushUndo();
+  for (const o of objs) { const h = heightAt(o.x, o.z); o.y = r3(h.y + (o.layer === "roads" ? 0.3 : -0.1)); }
+  refreshAll(); toast("Wysokość z mapy (najbliższa droga albo obiekt)");
+}
+function hit(wx, wz) {
+  const objs = S.project.objects;
+  const order = objs.map((o, i) => i).sort((a, b) => (objs[b].layer === "roads" ? 0 : 1) - (objs[a].layer === "roads" ? 0 : 1));
+  for (const i of order) if (inPoly(wx, wz, footprint(objs[i]))) return i;
+  return -1;
+}
+function fit() {
+  const objs = S.project ? S.project.objects : [];
+  if (!objs.length) { S.view = { cx: -3700, cz: 2900, s: 0.6 }; draw(); return; }
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const o of objs) for (const [x, z] of footprint(o)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  S.view.cx = (x0 + x1) / 2; S.view.cz = (z0 + z1) / 2;
+  S.view.s = Math.min((W || 800) / (x1 - x0 + 80), (H || 600) / (z1 - z0 + 80));
+  draw();
+}
+function focusSel() {
+  const objs = selected(); if (!objs.length) return fit();
+  let x = 0, z = 0; for (const o of objs) { x += o.x; z += o.z; }
+  S.view.cx = x / objs.length; S.view.cz = z / objs.length; S.view.s = Math.max(S.view.s, 2); draw();
+}
+function zoomAt(px, py, f) {
+  const [wx, wz] = toWorld(px, py);
+  S.view.s = Math.min(40, Math.max(0.01, S.view.s * f));
+  S.view.cx = wx - (px - W / 2) / S.view.s; S.view.cz = wz + (py - H / 2) / S.view.s; draw();
+}
+
+// ------------------------------------------------------------------ mouse
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("mousedown", (e) => {
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [wx, wz] = toWorld(x, y);
+  if (e.button === 2 || e.button === 1 || S.space) { S.drag = { kind: "pan", x, y, cx: S.view.cx, cz: S.view.cz }; canvas.classList.add("pan"); return; }
+  if (e.button !== 0 || !S.project) return;
+  if (S.placing) { place(wx, wz); return; }
+  const i = hit(wx, wz);
+  if (i >= 0) {
+    if (e.shiftKey || e.ctrlKey) { S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); refreshInspector(); draw(); return; }
+    if (!S.sel.has(i)) S.sel = new Set([i]);
+    S.drag = { kind: "move", wx, wz, start: selected().map((o) => [o.x, o.z]), moved: false, lead: i };
+    refreshInspector(); draw();
+  } else {
+    if (!e.shiftKey) S.sel.clear();
+    S.drag = { kind: "box", x0: x, y0: y, x1: x, y1: y, add: e.shiftKey };
+    refreshInspector(); draw();
+  }
+});
+window.addEventListener("mousemove", (e) => {
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  S.mouse.x = x; S.mouse.y = y; [S.mouse.wx, S.mouse.wz] = toWorld(x, y);
+  S.mouse.inside = x >= 0 && y >= 0 && x <= W && y <= H;
+  const d = S.drag;
+  if (d && d.kind === "pan") { S.view.cx = d.cx - (x - d.x) / S.view.s; S.view.cz = d.cz + (y - d.y) / S.view.s; }
+  else if (d && d.kind === "move") {
+    let dx = S.mouse.wx - d.wx, dz = S.mouse.wz - d.wz;
+    if (!d.moved && Math.hypot(dx, dz) * S.view.s < 3) return;
+    if (!d.moved) { pushUndo(); d.moved = true; }
+    const objs = selected(), lead = S.project.objects[d.lead], li = objs.indexOf(lead);
+    if (li >= 0 && $("snapGrid").checked) { const [sx, sz] = snapXZ(d.start[li][0] + dx, d.start[li][1] + dz); dx = sx - d.start[li][0]; dz = sz - d.start[li][1]; }
+    objs.forEach((o, k) => { o.x = r3(d.start[k][0] + dx); o.z = r3(d.start[k][1] + dz); });
+    refreshInspector();
+  } else if (d && d.kind === "box") { d.x1 = x; d.y1 = y; }
+  if (S.mouse.inside && !d) {
+    const h = heightAt(S.mouse.wx, S.mouse.wz);
+    $("hudY").textContent = `y≈${h.y.toFixed(1)} (${h.from})`;
+  }
+  draw();
+});
+window.addEventListener("mouseup", () => {
+  const d = S.drag; S.drag = null; canvas.classList.remove("pan");
+  if (d && d.kind === "box" && S.project) {
+    const [ax, az] = toWorld(Math.min(d.x0, d.x1), Math.max(d.y0, d.y1)), [bx, bz] = toWorld(Math.max(d.x0, d.x1), Math.min(d.y0, d.y1));
+    if (Math.abs(d.x1 - d.x0) > 3 || Math.abs(d.y1 - d.y0) > 3) {
+      S.project.objects.forEach((o, i) => { const [cx, cz] = center(footprint(o)); if (cx >= ax && cx <= bx && cz >= az && cz <= bz) S.sel.add(i); });
+    }
+    refreshInspector();
+  }
+  if (d && d.kind === "move" && d.moved) refreshStats();
+  if (d && d.kind === "pan") renderAreas();
+  draw();
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (e.shiftKey) { rotateSel(e.deltaY > 0 ? 1 : -1); return; }
+  const r = canvas.getBoundingClientRect();
+  zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY > 0 ? 1 / 1.2 : 1.2);
+}, { passive: false });
+canvas.addEventListener("mouseleave", () => { S.mouse.inside = false; draw(); });
+
+// ------------------------------------------------------------------ keys
+window.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+  if (typing) return;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && k === "z") { e.preventDefault(); undo(); }
+  else if (e.ctrlKey && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
+  else if (e.ctrlKey && k === "d") { e.preventDefault(); duplicateSel(); }
+  else if (k === "delete" || k === "backspace") { e.preventDefault(); deleteSel(); }
+  else if (k === "escape") { S.placing = null; S.sel.clear(); renderCatalog(); refreshInspector(); draw(); }
+  else if (k === "q") rotateSel(e.shiftKey ? -1 : -rotStep());
+  else if (k === "e") rotateSel(e.shiftKey ? 1 : rotStep());
+  else if (k === "f") focusSel();
+  else if (k === " ") { S.space = true; e.preventDefault(); }
+  else if (k.startsWith("arrow")) {
+    e.preventDefault(); const st = e.shiftKey ? 10 : 1;
+    moveSel(k === "arrowleft" ? -st : k === "arrowright" ? st : 0, k === "arrowup" ? st : k === "arrowdown" ? -st : 0);
+  }
+});
+window.addEventListener("keyup", (e) => { if (e.key === " ") S.space = false; });
+window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+// ------------------------------------------------------------------ panels
+function size(it) { const b = it.box; return `${Math.round(b[3] - b[0])}×${Math.round(b[5] - b[2])} m`; }
+function renderCatalog() {
+  const q = $("catSearch").value.trim().toLowerCase(), far = $("catFarview").checked;
+  const list = $("catList"); list.innerHTML = "";
+  const items = S.catalog.filter((it) => it.group === S.group && (far || it.status !== "farview")
+    && (!q || it.id.toLowerCase().includes(q) || it.name.toLowerCase().includes(q) || (it.region || "").toLowerCase() === q));
+  for (const it of items.slice(0, 400)) {
+    const el = document.createElement("div");
+    el.className = "item" + (S.placing === it ? " on" : "");
+    el.title = it.name;
+    const badge = it.status === "farview" ? '<span class="badge farview">widmo</span>' : it.status === "blocked" ? '<span class="badge blocked">crash</span>' : "";
+    el.innerHTML = `<span class="n"></span>${badge || `<span class="s">${size(it)}</span>`}<span class="r"></span>`;
+    el.querySelector(".n").textContent = short(it.id);
+    el.querySelector(".r").textContent = [it.region, it.zone].filter(Boolean).join(" · ") + (badge ? ` · ${size(it)}` : "");
+    el.onclick = () => { S.placing = S.placing === it ? null : it; S.sel.clear(); renderCatalog(); refreshInspector(); draw(); };
+    list.appendChild(el);
+  }
+  if (!items.length) list.innerHTML = '<div class="muted">Nic nie pasuje.</div>';
+}
+function renderAreas() {
+  const q = $("areaSearch").value.trim().toLowerCase(), list = $("areaList"); list.innerHTML = "";
+  const op = S.project ? S.project.open : { walls: [], oob: [] };
+  // the areas nearest the view first: by the city they are R18's
+  const dist = (a) => a.box ? Math.hypot((a.box[0] + a.box[2]) / 2 - S.view.cx, (a.box[1] + a.box[3]) / 2 - S.view.cz) : 1e9;
+  const areas = (S.data.areas || []).filter((a) => (a.walls.length || (a.wallPhysics || []).length || (a.oobRules || []).length) && (!q || a.area.includes(q)))
+    .sort((a, b) => dist(a) - dist(b));
+  $("areaCount").textContent = `(${areas.length})`;
+  for (const a of areas) {
+    const row = document.createElement("div");
+    const w = op.walls.includes(a.area), o = op.oob.includes(a.area);
+    row.className = "arow" + (w || o ? " on" : "");
+    row.innerHTML = `<span class="an"></span><input type="checkbox" data-k="walls"><input type="checkbox" data-k="oob">`;
+    const name = row.querySelector(".an"); name.textContent = a.area;
+    name.title = `ściany: ${a.walls.length} kształtów, ${(a.wallPhysics || []).length} kolizji; OOB: ${(a.oobRules || []).length}`;
+    name.onclick = () => { if (a.box) { S.view.cx = (a.box[0] + a.box[2]) / 2; S.view.cz = (a.box[1] + a.box[3]) / 2; S.view.s = Math.min(W / (a.box[2] - a.box[0] + 200), H / (a.box[3] - a.box[1] + 200)); } S.hoverArea = a; draw(); };
+    const [cw, co] = row.querySelectorAll("input");
+    cw.checked = w; co.checked = o; cw.disabled = !(a.wallPhysics || []).length && !a.walls.length; co.disabled = !(a.oobRules || []).length;
+    for (const c of [cw, co]) c.onchange = () => {
+      pushUndo(); const k = c.dataset.k, arr = S.project.open[k];
+      if (c.checked) { if (!arr.includes(a.area)) arr.push(a.area); } else S.project.open[k] = arr.filter((x) => x !== a.area);
+      renderAreas(); refreshStats(); draw();
+    };
+    row.onmouseenter = () => { S.hoverArea = a; draw(); };
+    row.onmouseleave = () => { S.hoverArea = null; draw(); };
+    list.appendChild(row);
+  }
+}
+function renderLayerToggles() {
+  const names = { ai: "drogi SI (cała mapa)", roads: "drogi R18 (siatki)", objects: "obiekty R18", walls: "niewidzialne ściany", oob: "granice obszarów (OOB)", grid: "siatka", labels: "nazwy budynków" };
+  const box = $("layerToggles"); box.innerHTML = "<h3>Pokaż na mapie</h3>";
+  for (const k of Object.keys(names)) {
+    const l = document.createElement("label"); l.className = "check";
+    l.innerHTML = `<input type="checkbox"> ${names[k]}`;
+    const c = l.querySelector("input"); c.checked = S.layers[k];
+    c.onchange = () => { S.layers[k] = c.checked; localStorage.setItem("tme.layers", JSON.stringify(S.layers)); draw(); };
+    box.appendChild(l);
+  }
+}
+function refreshInspector() {
+  const objs = selected(), one = objs.length === 1;
+  $("inspEmpty").hidden = objs.length > 0; $("inspOne").hidden = !one; $("inspMany").hidden = objs.length < 2; $("inspActions").hidden = !objs.length;
+  if (one) {
+    const o = objs[0], it = S.byName.get(o.bp);
+    $("inspName").textContent = it ? short(it.id) : o.bp.split("/").pop();
+    $("inspPath").textContent = o.bp + (it && it.status === "farview" ? "  —  DZ2/DZ3: z bliska znika, kolizja zostaje" : "");
+    for (const [id, v] of [["fX", o.x], ["fY", o.y], ["fZ", o.z], ["fYaw", o.yaw || 0], ["fPitch", o.pitch || 0]])
+      if (document.activeElement !== $(id)) $(id).value = (+v).toFixed(id === "fYaw" || id === "fPitch" ? 1 : 2);
+    $("fLayer").value = o.layer === "roads" ? "roads" : "static";
+  }
+  if (objs.length > 1) $("inspCount").textContent = objs.length;
+}
+function refreshStats() {
+  if (!S.project) return;
+  const objs = S.project.objects, kinds = new Set(objs.map((o) => o.bp));
+  const roads = objs.filter((o) => o.layer === "roads").length;
+  const far = objs.filter((o) => (S.byName.get(o.bp) || {}).status === "farview").length;
+  const op = S.project.open, lb = S.project.lastBuild;
+  const rows = [
+    ["obiekty", objs.length], ["budynki i inne", objs.length - roads], ["kawałki dróg", roads],
+    ["różne typy", kinds.size, kinds.size > 45 ? "warn" : ""],
+    ["„widma” DZ2/DZ3", far, far ? "warn" : ""],
+    ["podobszar", S.project.area || "—"],
+    ["ściany usunięte", (op.walls || []).length ? op.walls.join(", ") : "—"],
+    ["OOB usunięte", (op.oob || []).length ? op.oob.join(", ") : "—"],
+    ["streaming / nawierzchnie", `${op.streaming ? "wył." : "—"} / ${op.drivable ? "jezdne" : "—"}`],
+    ["ostatni mod", lb ? `v${lb.version}, ${lb.at}` : "—"],
+  ];
+  $("stats").innerHTML = rows.map(([k, v, c]) => `<span class="k">${k}</span><span class="v ${c || ""}"></span>`).join("");
+  [...$("stats").querySelectorAll(".v")].forEach((el, i) => { el.textContent = rows[i][1]; });
+}
+function refreshAll() { refreshInspector(); refreshStats(); renderAreas(); draw(); }
+function toast(msg, err) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), err ? 6000 : 2600);
+}
+
+// inspector fields
+function onField(id, fn) { $(id).addEventListener("change", () => { const objs = selected(); if (objs.length !== 1) return; pushUndo(); fn(objs[0], parseFloat($(id).value)); refreshAll(); }); }
+onField("fX", (o, v) => { if (isFinite(v)) o.x = r3(v); });
+onField("fY", (o, v) => { if (isFinite(v)) o.y = r3(v); });
+onField("fZ", (o, v) => { if (isFinite(v)) o.z = r3(v); });
+onField("fYaw", (o, v) => { if (isFinite(v)) setPose(o, v, o.pitch || 0); });
+onField("fPitch", (o, v) => { if (isFinite(v)) setPose(o, o.yaw || 0, Math.max(-30, Math.min(30, v))); });
+$("fLayer").addEventListener("change", () => { const objs = selected(); if (objs.length !== 1) return; pushUndo(); objs[0].layer = $("fLayer").value; refreshAll(); });
+$("bRotL").onclick = $("bRotLm").onclick = () => rotateSel(-rotStep());
+$("bRotR").onclick = $("bRotRm").onclick = () => rotateSel(rotStep());
+$("bGround").onclick = $("bGroundm").onclick = groundSel;
+$("bDup").onclick = duplicateSel;
+$("bDel").onclick = deleteSel;
+
+// top bar
+$("btnSave").onclick = () => save();
+$("btnUndo").onclick = undo;
+$("btnRedo").onclick = redo;
+for (const id of ["projName", "projVersion", "projDesc", "extraLines", "optStreaming", "optDrivable"])
+  $(id).addEventListener("input", () => { setDirty(true); refreshStats(); });
+$("optStreaming").addEventListener("change", () => { S.project.open.streaming = $("optStreaming").checked; refreshStats(); });
+$("optDrivable").addEventListener("change", () => { S.project.open.drivable = $("optDrivable").checked; refreshStats(); });
+$("projectSelect").addEventListener("change", (e) => { if (e.target.value === "__new") newProject(); else openProject(e.target.value); });
+$("zoomIn").onclick = () => zoomAt(W / 2, H / 2, 1.4);
+$("zoomOut").onclick = () => zoomAt(W / 2, H / 2, 1 / 1.4);
+$("zoomFit").onclick = fit;
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
+  if (b.dataset.tab === "plan") showPlan();
+  if (b.dataset.tab === "areas") renderAreas();
+});
+document.querySelectorAll("#catChips button").forEach((b) => b.onclick = () => {
+  S.group = b.dataset.g; document.querySelectorAll("#catChips button").forEach((x) => x.classList.toggle("on", x === b)); renderCatalog();
+});
+$("catSearch").addEventListener("input", renderCatalog);
+$("catFarview").addEventListener("change", renderCatalog);
+$("areaSearch").addEventListener("input", renderAreas);
+$("btnPlan").onclick = showPlan;
+async function showPlan() {
+  if (!S.project) return;
+  if (S.dirty) await save(true);
+  const p = await getJSON(`/api/plan/${S.projectId}`);
+  $("planOut").textContent = p.lines.join("\n");
+}
+
+// build
+$("btnBuild").onclick = async () => {
+  if (!S.tool.ok) { toast(`Brak narzędzia: uruchom tool\\build.ps1 (zbuduje ${S.tool.toolPath})`, true); return; }
+  try {
+    await save(true);
+    await getJSON(`/api/build/${S.projectId}`, { method: "POST" });
+    $("btnBuild").disabled = true; pollBuild();
+  } catch (e) { toast(e.message, true); }
+};
+async function pollBuild() {
+  const b = await getJSON("/api/build");
+  const log = $("buildLog"); log.textContent = b.log.join("\n"); log.scrollTop = log.scrollHeight;
+  const st = $("buildState");
+  if (b.running) { st.textContent = "buduję…"; st.className = "chip run"; setTimeout(pollBuild, 1000); return; }
+  $("btnBuild").disabled = false;
+  if (b.error) { st.textContent = "błąd"; st.className = "chip err"; toast("Budowanie nie wyszło: " + b.error, true); return; }
+  if (b.result) {
+    st.textContent = `v${b.result.version} gotowy`; st.className = "chip ok";
+    toast(`Gotowe: ${b.result.file.split(/[\\/]/).pop()} jest w Pobranych. Następna wersja: v${b.result.next}`);
+    const keepSel = new Set(S.sel), view = { ...S.view };
+    S.dirty = false; await openProject(S.projectId); S.sel = keepSel; S.view = view; refreshAll();
+  }
+}
+
+// ------------------------------------------------------------------ start
+(async function start() {
+  try { Object.assign(S.layers, JSON.parse(localStorage.getItem("tme.layers") || "{}")); } catch (e) { /* defaults */ }
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+  renderLayerToggles();
+  const tab = new URLSearchParams(location.search).get("tab");
+  if (tab) { const b = document.querySelector(`.tabs button[data-tab="${tab}"]`); if (b) b.click(); }
+  try {
+    await loadData();
+    renderCatalog();
+    S.tool = await getJSON("/api/status");
+    S.tool.ok = S.tool.tool;
+    await loadProjects();
+    const b = await getJSON("/api/build");
+    if (b.running) { $("btnBuild").disabled = true; pollBuild(); }
+  } catch (e) { toast("Nie udało się wczytać danych: " + e.message, true); }
+})();
