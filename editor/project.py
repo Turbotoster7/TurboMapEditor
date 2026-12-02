@@ -11,6 +11,7 @@ The project, as the editor saves it:
     objects [{bp, x, y, z, yaw, rot?, layer}]   rot: 9 numbers (right, up, forward) for a tilted object
     open {walls: [area], oob: [area], streaming: bool, drivable: bool}
     extra [plan lines]              passed through as they are (physmove, remove ... from older plans)
+    clearGrass                      the ground under the road parts repainted: no grass (editor/ground.py)
 """
 import json
 import os
@@ -117,8 +118,16 @@ def build(project, log=print):
     os.makedirs(MODS, exist_ok=True)
     base = f"{slug(title(project))}_v{project.get('version', '0.1')}"
     plan = os.path.join(MODS, base + ".txt")
+    lines = plan_lines(project)
+    # (02.12, experimental) the ground under the project's roads repainted: no grass, no stones
+    if project.get("clearGrass"):
+        try:
+            import ground  # pyright: ignore[reportMissingImports]
+            lines += ground.clear(project, os.path.join(MODS, "ground", base), log)
+        except ImportError as e:
+            log(f"ground: not cleared ({e}: numpy is needed)")
     with open(plan, "w", encoding="utf-8") as f:
-        f.write("\n".join(plan_lines(project)) + "\n")
+        f.write("\n".join(lines) + "\n")
     out = os.path.join(MODS, mod_file(project))
     env = dict(os.environ)
     env["MOD_VERSION"] = str(project.get("version", "0.1"))
