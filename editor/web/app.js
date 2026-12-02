@@ -305,10 +305,11 @@ function drawProject(px) {
   }
 }
 // ------------------------------------------------------------------ the road tool (02.12)
-// Click points; the editor lays the chosen road part along the line, end to end, each fitted to the
-// terrain. C draws curves: a click for the bend, a click for the end. The parts are rigid: a curve is
-// made of straight parts turned a little at each joint, overlapping there (every second one 1 cm
-// higher, so the overlap does not flicker).
+// A city builder's road tool, with the game's rigid road parts: every click builds the segment up to it
+// at once, of whole parts laid end to start (a part's ends: the middle of its cross-section at either
+// end, data/editor/catalog.json "ends"), and the next segment starts where the last part ended. C draws
+// curves: a click for the bend, a click for the end. Right click or Enter: the next click starts a new
+// road; Esc: back to Select. Rigid parts make a curve of straight ones turned at the joints.
 function lift() { const v = parseFloat($("roadLift").value); return isFinite(v) ? Math.max(0, Math.min(2, v)) : 0.1; }
 function roadPiece() {
   const sel = S.placing && S.placing.group === "road" ? S.placing : null;
@@ -316,9 +317,9 @@ function roadPiece() {
 }
 function startDraw(curve) {
   if (!S.project) return;
-  if (S.draw && S.draw.curve !== curve) { S.draw.curve = curve; S.draw.pendingCtrl = null; toolButtons(); draw(); return; }
+  if (S.draw && S.draw.curve !== curve) { S.draw.curve = curve; S.draw.bend = null; toolButtons(); draw(); return; }
   if (S.draw) { S.draw = null; toolButtons(); draw(); return; }
-  S.draw = { nodes: [], ctrl: [], curve, pendingCtrl: null, piece: roadPiece() };
+  S.draw = { start: null, dir: null, bend: null, curve, piece: roadPiece() };
   S.placing = null; S.sel.clear(); renderCatalog(); refreshInspector(); toolButtons(); draw();
 }
 function toolButtons() {
@@ -326,142 +327,166 @@ function toolButtons() {
   $("toolRoad").classList.toggle("on", !!S.draw && !S.draw.curve);
   $("toolCurve").classList.toggle("on", !!S.draw && S.draw.curve);
 }
-// the free ends of the project's road parts: to start from or join to
+function localEnds(it) {
+  const e = it && it.ends;
+  if (e) return { s: [e[0], e[1], e[2]], e: [e[3], e[4], e[5]] };
+  const a = ((it && it.axis) || 0) * D2R, L = ((it && it.length) || 100) / 2;
+  return { s: [-Math.sin(a) * L, 0, -Math.cos(a) * L], e: [Math.sin(a) * L, 0, Math.cos(a) * L] };
+}
+function partLength(it) { const { s, e } = localEnds(it); return Math.hypot(e[0] - s[0], e[2] - s[2]) || 100; }
+// a point of a part's own frame in the world
+function worldOf(o, q) { const b = basis(o), at = [o.x || 0, o.y || 0, o.z || 0]; return [0, 1, 2].map((i) => at[i] + q[0] * b.r[i] + q[1] * b.u[i] + q[2] * b.f[i]); }
+// the project's road ends: where a new road can start or join, with the way on from there
 function roadEnds() {
   const out = [];
   for (const o of S.project.objects) {
-    if (o.layer !== "roads") continue;
-    const it = S.byName.get(o.bp) || {}, L = (it.length || 100) / 2, a = ((o.yaw || 0) + (it.axis || 0)) * D2R;
-    const [cx, cz] = center(footprint({ bp: o.bp, x: o.x, z: o.z, yaw: o.yaw || 0 }));
-    out.push({ x: cx + Math.sin(a) * L, z: cz + Math.cos(a) * L, dir: a }, { x: cx - Math.sin(a) * L, z: cz - Math.cos(a) * L, dir: a + Math.PI });
+    const it = o.layer === "roads" && S.byName.get(o.bp);
+    if (!it) continue;
+    const { s, e } = localEnds(it), ws = worldOf(o, s), we = worldOf(o, e), dir = Math.atan2(we[0] - ws[0], we[2] - ws[2]);
+    out.push({ x: we[0], z: we[2], dir }, { x: ws[0], z: ws[2], dir: dir + Math.PI });
   }
   return out;
 }
 function snapPoint(x, z) {
-  let best = null, bd = 14 / Math.max(S.view.s, 0.2) + 6;
+  let best = null, bd = 16 / S.view.s;
   for (const e of roadEnds()) { const d = Math.hypot(e.x - x, e.z - z); if (d < bd) { bd = d; best = e; } }
   if (best) return { x: best.x, z: best.z, end: best };
   const [sx, sz] = snapXZ(x, z);
   return { x: sx, z: sz };
 }
-// the cursor's point for the next node: with Shift the new segment turns in steps of 15 degrees
-function nextPoint(wx, wz, shift) {
-  const d = S.draw, n = d.nodes.length;
+// the cursor's point: Shift turns the new stretch in 15-degree steps from the way the road goes
+function aimPoint(wx, wz, shift) {
+  const d = S.draw;
   let p = snapPoint(wx, wz);
-  if (shift && n >= 1 && !p.end) {
-    const a = d.nodes[n - 1], prev = n >= 2 ? Math.atan2(a.x - d.nodes[n - 2].x, a.z - d.nodes[n - 2].z) : 0;
-    let ang = Math.atan2(wx - a.x, wz - a.z) - prev;
-    ang = Math.round(ang / (15 * D2R)) * 15 * D2R + prev;
-    const len = Math.hypot(wx - a.x, wz - a.z);
-    p = { x: a.x + Math.sin(ang) * len, z: a.z + Math.cos(ang) * len };
+  const from = d.bend || d.start;
+  if (shift && from && !p.end) {
+    const ref = d.bend ? Math.atan2(d.bend.x - d.start.x, d.bend.z - d.start.z) : (d.dir != null ? d.dir : 0);
+    let ang = Math.atan2(wx - from.x, wz - from.z) - ref;
+    ang = Math.round(ang / (15 * D2R)) * 15 * D2R + ref;
+    const len = Math.hypot(wx - from.x, wz - from.z);
+    p = { x: from.x + Math.sin(ang) * len, z: from.z + Math.cos(ang) * len };
   }
   return p;
 }
-function drawClick(wx, wz, e) {
-  const d = S.draw, p = nextPoint(wx, wz, e.shiftKey);
-  if (d.curve && d.nodes.length && !d.pendingCtrl) { d.pendingCtrl = { x: p.x, z: p.z }; draw(); return; }
-  const last = d.nodes[d.nodes.length - 1];
-  if (last && Math.hypot(last.x - p.x, last.z - p.z) < 1) { finishDraw(); return; }   // the same point again: done
-  if (d.nodes.length) d.ctrl.push(d.pendingCtrl);
-  d.nodes.push(p); d.pendingCtrl = null;
-  if (p.end && d.nodes.length > 1) { finishDraw(); return; }                         // joined an existing road
-  draw();
-}
-// the path as points every metre: straight lines, or quadratic curves through the bend points
-function pathPoints(nodes, ctrl) {
-  const pts = [];
-  for (let i = 0; i + 1 < nodes.length; i++) {
-    const a = nodes[i], b = nodes[i + 1], c = ctrl[i];
-    const len = c ? Math.hypot(c.x - a.x, c.z - a.z) + Math.hypot(b.x - c.x, b.z - c.z) : Math.hypot(b.x - a.x, b.z - a.z);
-    const n = Math.max(1, Math.ceil(len));
-    for (let k = i ? 1 : 0; k <= n; k++) {
-      const t = k / n;
-      pts.push(c ? [(1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x, (1 - t) ** 2 * a.z + 2 * (1 - t) * t * c.z + t * t * b.z]
-                 : [a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t]);
-    }
+// the line from the start (through the bend) to a point, every half metre
+function segPoints(a, c, b) {
+  const len = c ? Math.hypot(c.x - a.x, c.z - a.z) + Math.hypot(b[0] - c.x, b[1] - c.z) : Math.hypot(b[0] - a.x, b[1] - a.z);
+  const n = Math.max(2, Math.ceil(len * 2)), pts = [];
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    pts.push(c ? [(1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b[0], (1 - t) ** 2 * a.z + 2 * (1 - t) * t * c.z + t * t * b[1]]
+               : [a.x + (b[0] - a.x) * t, a.z + (b[1] - a.z) * t]);
   }
   return pts;
 }
-// the parts along the path: n = ceil(length / part) of them, each on the chord of its share of the path
-function layPieces(pts, it) {
-  if (pts.length < 2 || !it) return [];
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  const total = cum[cum.length - 1], L = it.length || 100;
-  if (total < 1) return [];
-  const n = Math.max(1, Math.ceil(total / L - 0.02)), share = total / n;
-  const at = (s) => { let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]); return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; };
+// whole parts along the line: chords of the part's length, each from where the last ended; what is left
+// over half a part gets one more, straight on toward the end
+function chords(pts, L) {
   const out = [];
-  let prevDir = null, maxTurn = 0;
-  // the first part starts at the first point and the last ends at the last; the overlap goes to the joints
-  const centreAt = (k) => (n === 1 ? total / 2 : L / 2 + (k * (total - L)) / (n - 1));
-  for (let k = 0; k < n; k++) {
-    const c = centreAt(k), p0 = at(Math.max(0, c - L / 2)), p1 = at(Math.min(total, c + L / 2));
-    const mid = at(Math.min(total, Math.max(0, c)));
-    const dir = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
-    if (prevDir !== null) { let t = Math.abs(dir - prevDir) / D2R; if (t > 180) t = 360 - t; maxTurn = Math.max(maxTurn, t); }
-    prevDir = dir;
-    const yaw = norm(dir / D2R - (it.axis || 0));
-    const o = { bp: it.name, x: 0, z: 0, y: 0, yaw, layer: "roads", _stagger: (k % 2) * 0.01 };
-    const [lx, lz] = center(outlineLocal(o)), b = basis(o);
-    o.x = r3(mid[0] - (lx * b.r[0] + lz * b.f[0])); o.z = r3(mid[1] - (lx * b.r[2] + lz * b.f[2]));
-    const h = heightAt(mid[0], mid[1]);
-    o.y = r3(h.y + lift() - (it.midY || 0) + o._stagger);
-    out.push(o);
+  let cur = pts[0], i = 1;
+  for (;;) {
+    let j = i;
+    while (j < pts.length && Math.hypot(pts[j][0] - cur[0], pts[j][1] - cur[1]) < L) j++;
+    if (j >= pts.length) break;
+    const p = pts[j - 1], q = pts[j], dx = q[0] - p[0], dz = q[1] - p[1], fx = p[0] - cur[0], fz = p[1] - cur[1];
+    const A = dx * dx + dz * dz, B = 2 * (fx * dx + fz * dz), C = fx * fx + fz * fz - L * L;
+    const t = A > 0 ? Math.min(1, Math.max(0, (-B + Math.sqrt(Math.max(0, B * B - 4 * A * C))) / (2 * A))) : 0;
+    const nxt = [p[0] + dx * t, p[1] + dz * t];
+    out.push([cur, nxt]); cur = nxt; i = j;
   }
-  out.maxTurn = maxTurn; out.total = total; out.share = share;
+  const end = pts[pts.length - 1], rest = Math.hypot(end[0] - cur[0], end[1] - cur[1]);
+  if (rest > L / 2 || !out.length) {
+    const n = rest || 1, dx = (end[0] - cur[0]) / n, dz = (end[1] - cur[1]) / n;
+    out.push([cur, [cur[0] + dx * L, cur[1] + dz * L]]);
+  }
   return out;
 }
-function currentPath(withCursor) {
-  const d = S.draw, nodes = d.nodes.slice(), ctrl = d.ctrl.slice();
-  if (withCursor && nodes.length && S.mouse.inside) {
-    const p = nextPoint(S.mouse.wx, S.mouse.wz, S.shift);
-    if (d.curve && !d.pendingCtrl) { nodes.push(p); ctrl.push(null); }
-    else { nodes.push(p); ctrl.push(d.pendingCtrl); }
-  }
-  return { nodes, ctrl };
+// a part whose start lands on p0 and whose end points at p1
+function pieceOn(it, p0, p1) {
+  const { s, e } = localEnds(it);
+  const want = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]) / D2R, own = Math.atan2(e[0] - s[0], e[2] - s[2]) / D2R;
+  const o = { bp: it.name, x: 0, y: 0, z: 0, yaw: norm(want - own), layer: "roads" };
+  const w = worldOf(o, s);
+  o.x = r3(p0[0] - w[0]); o.z = r3(p0[1] - w[2]);
+  o.y = r3(heightAt(p0[0], p0[1]).y + lift() - s[1]);
+  return o;
 }
-function drawRoadPreview(px) {
-  if (!S.draw) return;
-  const { nodes, ctrl } = currentPath(true), pts = pathPoints(nodes, ctrl), pieces = layPieces(pts, S.draw.piece);
-  const bad = pieces.maxTurn > 20;
-  for (const o of pieces) {
-    const m = meshPath(o);
-    ctx.fillStyle = bad ? "rgba(239,127,110,.55)" : "rgba(103,210,226,.5)";
-    if (m) ctx.fill(m); else { const P = footprint(o); ctx.beginPath(); ctx.moveTo(...P[0]); P.slice(1).forEach((q) => ctx.lineTo(...q)); ctx.closePath(); ctx.fill(); }
+function segmentPieces(to) {
+  const d = S.draw;
+  if (!d.start || !d.piece) return [];
+  const ch = chords(segPoints(d.start, d.bend, to), partLength(d.piece));
+  const out = ch.map(([p0, p1]) => pieceOn(d.piece, p0, p1));
+  let prev = d.dir, maxTurn = 0;
+  for (const [p0, p1] of ch) {
+    const a = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
+    if (prev != null) { let t = Math.abs(a - prev) / D2R % 360; if (t > 180) t = 360 - t; maxTurn = Math.max(maxTurn, t); }
+    prev = a;
   }
-  if (pts.length > 1) {
-    ctx.beginPath(); ctx.moveTo(...pts[0]); for (const q of pts) ctx.lineTo(...q);
-    ctx.setLineDash([6 * px, 5 * px]); ctx.strokeStyle = "#9BE4EF"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+  out.maxTurn = maxTurn; out.meters = ch.length * partLength(d.piece);
+  out.endPoint = ch.length ? ch[ch.length - 1][1] : null; out.endDir = prev;
+  return out;
+}
+function drawClick(wx, wz, e) {
+  const d = S.draw, p = aimPoint(wx, wz, e.shiftKey);
+  if (!d.start) { d.start = { x: p.x, z: p.z }; d.dir = p.end ? p.end.dir : null; draw(); return; }
+  if (d.curve && !d.bend) { d.bend = { x: p.x, z: p.z }; draw(); return; }
+  const pieces = segmentPieces([p.x, p.z]);
+  if (!pieces.length) return;
+  if (pieces.maxTurn > 20) toast(`${pieces.maxTurn.toFixed(0)}° at a joint: rigid parts leave a gap there - turn less at a time`, true);
+  pushUndo();
+  const first = S.project.objects.length;
+  for (const o of pieces) S.project.objects.push(o);
+  S.sel = new Set(pieces.map((o, k) => first + k));
+  refreshAll();
+  if ($("autoFit").checked) fitObjects(pieces, true);
+  d.start = { x: pieces.endPoint[0], z: pieces.endPoint[1] }; d.dir = pieces.endDir; d.bend = null;
+  if (p.end) { d.start = null; d.dir = null; }                // joined a road: this one ends there
+  draw();
+}
+function stopRoad() { if (S.draw) { S.draw.start = null; S.draw.dir = null; S.draw.bend = null; draw(); } }
+function finishDraw() { stopRoad(); }
+function drawRoadPreview(px) {
+  const d = S.draw;
+  if (!d) return;
+  d.preview = null;
+  if (S.mouse.inside) {
+    const p = aimPoint(S.mouse.wx, S.mouse.wz, S.shift);
+    if (p.end) { ctx.strokeStyle = "#4CCB8A"; ctx.lineWidth = 2.5 * px; ctx.beginPath(); ctx.arc(p.x, p.z, 8 * px, 0, 2 * Math.PI); ctx.stroke(); }
+    if (d.start && !(d.curve && !d.bend)) {
+      const pieces = segmentPieces([p.x, p.z]);
+      d.preview = pieces;
+      const bad = pieces.maxTurn > 20;
+      for (const o of pieces) {
+        const m = meshPath(o);
+        ctx.fillStyle = bad ? "rgba(239,127,110,.6)" : "rgba(103,210,226,.55)";
+        if (m) ctx.fill(m);
+      }
+      const pts = segPoints(d.start, d.bend, [p.x, p.z]);
+      ctx.beginPath(); ctx.moveTo(...pts[0]); for (const q of pts) ctx.lineTo(...q);
+      ctx.setLineDash([6 * px, 5 * px]); ctx.strokeStyle = "#9BE4EF"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+    } else if (d.start) {
+      ctx.beginPath(); ctx.moveTo(d.start.x, d.start.z); ctx.lineTo(p.x, p.z);
+      ctx.setLineDash([3 * px, 4 * px]); ctx.strokeStyle = "#E8A33D"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+    }
   }
   ctx.fillStyle = "#E6ECF5";
-  for (const n of S.draw.nodes) { ctx.beginPath(); ctx.arc(n.x, n.z, 4 * px, 0, 2 * Math.PI); ctx.fill(); }
-  if (S.draw.pendingCtrl) { ctx.fillStyle = "#E8A33D"; ctx.beginPath(); ctx.arc(S.draw.pendingCtrl.x, S.draw.pendingCtrl.z, 4 * px, 0, 2 * Math.PI); ctx.fill(); }
-  if (S.mouse.inside) {
-    const p = snapPoint(S.mouse.wx, S.mouse.wz);
-    if (p.end) { ctx.strokeStyle = "#4CCB8A"; ctx.lineWidth = 2.5 * px; ctx.beginPath(); ctx.arc(p.x, p.z, 7 * px, 0, 2 * Math.PI); ctx.stroke(); }
+  if (d.start) { ctx.beginPath(); ctx.arc(d.start.x, d.start.z, 4 * px, 0, 2 * Math.PI); ctx.fill(); }
+  if (d.bend) { ctx.fillStyle = "#E8A33D"; ctx.beginPath(); ctx.arc(d.bend.x, d.bend.z, 4 * px, 0, 2 * Math.PI); ctx.fill(); }
+  // by the cursor: how many parts, how long, how sharp
+  if (d.preview && d.preview.length && S.mouse.inside) {
+    const t = `${d.preview.length} × ${Math.round(partLength(d.piece))} m = ${Math.round(d.preview.meters)} m${d.preview.maxTurn > 0.5 ? ` · ${d.preview.maxTurn.toFixed(0)}°` : ""}`;
+    ctx.save(); screenTransform();
+    ctx.font = "12px 'Share Tech Mono', Consolas, monospace"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    const w = ctx.measureText(t).width + 12;
+    ctx.fillStyle = "rgba(7,12,26,.85)"; ctx.fillRect(S.mouse.x + 14, S.mouse.y - 30, w, 20);
+    ctx.fillStyle = d.preview.maxTurn > 20 ? "#EF7F6E" : "#E6ECF5"; ctx.fillText(t, S.mouse.x + 20, S.mouse.y - 14);
+    ctx.restore();
   }
-  S.draw.preview = pieces;
 }
 function drawHud() {
-  const d = S.draw, pc = d.preview || [], name = d.piece ? short(d.piece.id) : "no road part";
-  const what = d.curve ? (d.nodes.length && !d.pendingCtrl ? "click the bend" : "click the end") : "click the next point";
-  const stat = pc.length ? ` · ${Math.round(pc.total)} m, ${pc.length} parts${pc.maxTurn > 0.5 ? `, ${pc.maxTurn.toFixed(0)}° a joint` : ""}${pc.maxTurn > 20 ? " - too sharp" : ""}` : "";
-  return `${d.curve ? "curve" : "road"} (${name}): ${d.nodes.length ? what : "click the start"}${stat} · Enter ends, Esc cancels`;
-}
-function finishDraw() {
-  const d = S.draw; if (!d) return;
-  const pieces = layPieces(pathPoints(d.nodes, d.ctrl), d.piece);
-  S.draw = null; toolButtons();
-  if (!pieces.length) { draw(); return; }
-  if (pieces.maxTurn > 20) toast(`Joints of ${pieces.maxTurn.toFixed(0)}°: rigid parts leave gaps there - draw a wider curve`, true);
-  pushUndo();
-  const start = S.project.objects.length;
-  for (const o of pieces) S.project.objects.push(o);
-  S.sel = new Set(pieces.map((o, k) => start + k));
-  refreshAll();
-  if ($("autoFit").checked) fitObjects(pieces, true).then(() => { for (const o of pieces) delete o._stagger; });
-  else for (const o of pieces) delete o._stagger;
+  const d = S.draw, name = d.piece ? short(d.piece.id) : "no road part";
+  const what = !d.start ? "click where the road starts" : d.curve && !d.bend ? "click the bend" : "click to build up to there";
+  return `${d.curve ? "curve" : "road"} · ${name} · ${what} · right click: new road · Esc: done`;
 }
 function drawGhost(px) {
   if (!S.placing || !S.mouse.inside) return;
@@ -619,10 +644,12 @@ async function fitObjects(objs, quiet) {
   for (const o of objs) {
     const it = S.byName.get(o.bp) || {}, flat = { bp: o.bp, x: o.x, z: o.z, yaw: o.yaw || 0 }, P = footprint(flat), [cx, cz] = center(P);
     if (o.layer === "roads") {
-      const a = ((o.yaw || 0) + (it.axis || 0)) * D2R, d = [Math.sin(a), Math.cos(a)], sd = [Math.cos(a), -Math.sin(a)];
-      const L = (it.length || 100) * 0.45, Wd = (it.width || 15) * 0.4;
-      jobs.push({ o, it, road: true, at: pts.length, L, Wd, cx, cz });
-      pts.push([cx, cz], [cx - d[0] * L, cz - d[1] * L], [cx + d[0] * L, cz + d[1] * L], [cx - sd[0] * Wd, cz - sd[1] * Wd], [cx + sd[0] * Wd, cz + sd[1] * Wd]);
+      // its start stays where it is; its end and its sides tell the pitch and the roll
+      const { s, e } = localEnds(it), ws = worldOf(o, s), we = worldOf(o, e);
+      const dx = we[0] - ws[0], dz = we[2] - ws[2], hl = Math.hypot(dx, dz) || 1, rt = [dz / hl, -dx / hl];
+      const mx = (ws[0] + we[0]) / 2, mz = (ws[2] + we[2]) / 2, Wd = (it.width || 15) * 0.4;
+      jobs.push({ o, it, road: true, at: pts.length, ws, hl, Wd });
+      pts.push([ws[0], ws[2]], [we[0], we[2]], [mx - rt[0] * Wd, mz - rt[1] * Wd], [mx + rt[0] * Wd, mz + rt[1] * Wd]);
     } else {
       jobs.push({ o, it, road: false, at: pts.length, n: P.length + 1 });
       pts.push([cx, cz], ...P);
@@ -635,14 +662,13 @@ async function fitObjects(objs, quiet) {
   for (const j of jobs) {
     const o = j.o, it = j.it;
     if (j.road) {
-      const [hc, h1, h2, s1, s2] = h.slice(j.at, j.at + 5);
-      if ([hc, h1, h2, s1, s2].some((v) => v == null)) { missed++; continue; }
-      const pitch = Math.atan2(h2 - h1, 2 * j.L) / D2R - (it.slope || 0), roll = Math.atan2(s2 - s1, 2 * j.Wd) / D2R - (it.bank || 0);
-      setPose(o, o.yaw || 0, Math.abs(pitch) < 0.05 ? 0 : pitch, Math.abs(roll) < 0.05 ? 0 : roll);
-      // the part's middle point (its outline's centre, at its mean height) lands 0.3 m over the terrain
-      const b = basis(o), [lx, lz] = center(outlineLocal(o)), my = it.midY || 0;
-      const off = [0, 1, 2].map((i) => lx * b.r[i] + my * b.u[i] + lz * b.f[i]);
-      o.y = r3(hc + lift() - off[1] + (o._stagger || 0));
+      const [h1, h2, sl, sr] = h.slice(j.at, j.at + 4);
+      if ([h1, h2, sl, sr].some((v) => v == null)) { missed++; continue; }
+      const pitch = Math.atan2(h2 - h1, j.hl) / D2R - (it.slope || 0), roll = Math.atan2(sr - sl, 2 * j.Wd) / D2R - (it.bank || 0);
+      setPose(o, o.yaw || 0, Math.abs(pitch) < 0.02 ? 0 : pitch, Math.abs(roll) < 0.02 ? 0 : roll);
+      // its start back on its point, lift() over the terrain: the next part starts at the same height
+      const w = worldOf({ bp: o.bp, rot: o.rot, yaw: o.yaw, x: 0, y: 0, z: 0 }, localEnds(it).s);
+      o.x = r3(j.ws[0] - w[0]); o.z = r3(j.ws[2] - w[2]); o.y = r3(h1 + lift() - w[1]);
     } else {
       const v = h.slice(j.at, j.at + j.n).filter((x) => x != null);
       if (!v.length) { missed++; continue; }
@@ -682,6 +708,10 @@ function zoomAt(px, py, f) {
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("mousedown", (e) => {
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [wx, wz] = toWorld(x, y);
+  if (S.draw && e.button === 2) {
+    if (S.draw.bend) S.draw.bend = null; else if (S.draw.start) stopRoad(); else { S.draw = null; toolButtons(); }
+    draw(); return;
+  }
   if (e.button === 2 || e.button === 1 || S.space) { S.drag = { kind: "pan", x, y, cx: S.view.cx, cz: S.view.cz }; canvas.classList.add("pan"); return; }
   if (e.button !== 0 || !S.project) return;
   if (S.draw) { drawClick(wx, wz, e); return; }
@@ -745,6 +775,12 @@ window.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
   if (typing) return;
+  if (S.draw) {
+    const kk = e.key.toLowerCase();
+    if (kk === "escape") { e.preventDefault(); S.draw = null; toolButtons(); draw(); return; }
+    if (kk === "enter") { e.preventDefault(); stopRoad(); return; }
+    if (kk === "backspace") { e.preventDefault(); if (S.draw.bend) S.draw.bend = null; else stopRoad(); draw(); return; }
+  }
   const k = e.key.toLowerCase();
   if (e.ctrlKey && k === "z") { e.preventDefault(); undo(); }
   else if (e.ctrlKey && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
@@ -753,8 +789,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "escape") { if (S.draw) { S.draw = null; toolButtons(); draw(); return; } S.placing = null; S.sel.clear(); renderCatalog(); refreshInspector(); draw(); }
   else if (k === "r" && !e.ctrlKey) startDraw(false);
   else if (k === "c" && !e.ctrlKey) startDraw(true);
-  else if (k === "enter" && S.draw) finishDraw();
-  else if (k === "backspace" && S.draw) { e.preventDefault(); S.draw.nodes.pop(); S.draw.ctrl.pop(); S.draw.pendingCtrl = null; draw(); }
+
   else if (k === "q") rotateSel(e.shiftKey ? -1 : -rotStep());
   else if (k === "e") rotateSel(e.shiftKey ? 1 : rotStep());
   else if (k === "f") focusSel();
@@ -903,6 +938,7 @@ $("projectSelect").addEventListener("change", (e) => { if (e.target.value === "_
 $("zoomIn").onclick = () => zoomAt(W / 2, H / 2, 1.4);
 $("zoomOut").onclick = () => zoomAt(W / 2, H / 2, 1 / 1.4);
 $("zoomFit").onclick = fit;
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("button"); if (b) b.blur(); });
 $("toolSelect").onclick = () => { if (S.draw) { S.draw = null; toolButtons(); draw(); } };
 $("toolRoad").onclick = () => startDraw(false);
 $("toolCurve").onclick = () => startDraw(true);

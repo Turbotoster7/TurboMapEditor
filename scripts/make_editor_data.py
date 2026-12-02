@@ -179,6 +179,13 @@ def road_pieces():
         # to the terrain takes them off, or a sloped part would be tilted twice
         A = np.stack([a_, b_, np.ones_like(a_)], 1)
         (ka, kb, _), *_ = np.linalg.lstsq(A, V[:, 1], rcond=None)
+        # (02.12, the road tool) the part's two ends: the middle of its cross-section at each end (the vertices
+        # within 1.5 m of its extremes along the axis). Parts join end to start; the chord between them, not
+        # the outline, gives the part's direction, length and slope (the game's parts are slightly bent)
+        S0 = V[a_ <= a_.min() + 1.5].mean(axis=0)
+        E0 = V[a_ >= a_.max() - 1.5].mean(axis=0)
+        chord = E0 - S0
+        clen = float(np.hypot(chord[0], chord[2]))
         shapes[bp] = [r1(v) for v in xz.flatten()]
         m = re.search(r"-(?:Road|Intersection)-([0-9a-f]{4})", key)
         part = re.search(r"-(Part\d+)$", key)
@@ -189,9 +196,10 @@ def road_pieces():
                     # one from a sibling sublevel is brought and stands twice in memory where both load
                     "status": "ok" if sub == "R18_SL4" else "untested",
                     "box": [r1(V[:, 0].min()), r1(V[:, 1].min()), r1(V[:, 2].min()), r1(V[:, 0].max()), r1(V[:, 1].max()), r1(V[:, 2].max())],
-                    "front": None, "uses": 0, "axis": round(float(np.degrees(np.arctan2(ax[0], ax[1]))), 3),
-                    "length": r1(length), "width": r1(min(width, spread)), "rise": r1(V[:, 1].max() - V[:, 1].min()),
-                    "midY": r1(V[:, 1].mean()), "slope": round(float(np.degrees(np.arctan(ka))), 2),
+                    "front": None, "uses": 0, "axis": round(float(np.degrees(np.arctan2(chord[0], chord[2]))), 3),
+                    "length": round(clen, 2), "width": r1(min(width, spread)), "rise": r1(V[:, 1].max() - V[:, 1].min()),
+                    "ends": [round(float(v), 3) for v in (*S0, *E0)],
+                    "midY": r1(V[:, 1].mean()), "slope": round(float(np.degrees(np.arctan2(chord[1], clen))), 3),
                     "bank": round(float(np.degrees(np.arctan(kb))), 2), "poly": [r1(v) for q in hull for v in q]})
     write("road_parts.json", shapes)
     return out
