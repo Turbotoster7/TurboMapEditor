@@ -103,7 +103,7 @@ def clear(project, outdir, log=print, margin=1):
     game = game_triangles()
     lo, hi = ours.reshape(-1, 2).min(0), ours.reshape(-1, 2).max(0)
     os.makedirs(outdir, exist_ok=True)
-    lines, skipped = [], []
+    edits, skipped = {}, []
     for tz in np.arange(np.floor((lo[1] - TEX) / TILE) * TILE, hi[1] + TEX, TILE):
         for tx in np.arange(np.floor((lo[0] - TEX) / TILE) * TILE, hi[0] + TEX, TILE):
             i = where.get((float(tx), float(tz), TILE))
@@ -113,28 +113,88 @@ def clear(project, outdir, log=print, margin=1):
             if not mine.any():
                 continue
             mine = grow(mine, margin)
-            path = os.path.join(terrain, "chunks", f"{records[i][2][0]}.bin")
-            data = bytearray(open(path, "rb").read())
-            if len(data) % (N * N):
-                skipped.append((tx, tz, "odd chunk"))
-                continue
-            P = np.frombuffer(bytes(data), np.uint8).reshape(-1, N, N).copy()
             road = raster(game, tx, tz) & ~mine
             core = road & ~grow(~road, 1)
             take = core if core.sum() >= 8 else road
             if take.sum() < 8:
                 skipped.append((tx, tz, "no game road in this tile to copy its ground"))
                 continue
-            mix = np.median(P[:, take], axis=1).astype(np.uint8)
-            P[:, mine] = mix[:, None]
-            out = os.path.join(outdir, f"{records[i][2][0]}.bin")
-            with open(out, "wb") as f:
-                f.write(P.tobytes())
-            lines.append(f"chunkfile|{records[i][2][0]}|{out}")
-            log(f"ground: tile ({tx:.0f}, {tz:.0f}): {int(mine.sum())} texels repainted with the road's mix of {P.shape[0]} layers")
+            # (02.12, test 0.1: the grass stayed with the second chunk alone) everything the tile keeps about its
+            # ground is copied: the second chunk's layer planes, and in the main chunk (after the heightfield,
+            # 133 x 133 u16) a 2381-byte header - 17 x 17 (min, max) u16, then a 35 x 35 byte map, 8 m a cell,
+            # each naming one of the planes that follow - and its own 66 x 66 planes
+            extra = edits.setdefault(records[i][2][0], _load(terrain, records[i][2][0]))
+            main = edits.setdefault(records[i][1], _load(terrain, records[i][1]))
+            P = _planes(extra, 0)
+            if P is not None:
+                P[:, mine] = np.median(P[:, take], axis=1).astype(np.uint8)[:, None]
+            Q = _planes(main, MAIN_PLANES)
+            if Q is not None and Q.shape[0]:
+                Q[:, mine] = np.median(Q[:, take], axis=1).astype(np.uint8)[:, None]
+                M = np.frombuffer(main, np.uint8, 35 * 35, HF_BYTES + 1156).reshape(35, 35)
+                cells = _cells(mine)
+                road_cells = _cells(take)
+                if road_cells.any():
+                    vals, counts = np.unique(M[road_cells], return_counts=True)
+                    M[cells] = vals[np.argmax(counts)]
+            log(f"ground: tile ({tx:.0f}, {tz:.0f}): {int(mine.sum())} texels repainted with the ground under the game's road "
+                f"({0 if P is None else P.shape[0]} + {0 if Q is None else Q.shape[0]} planes)")
+    for x, z, r, h in project.get("testMound", []):
+        _mound(edits, terrain, records, where, x, z, r, h, log)
+    lines = []
+    for gid, data in edits.items():
+        out = os.path.join(outdir, f"{gid}.bin")
+        with open(out, "wb") as f:
+            f.write(data)
+        lines.append(f"chunkfile|{gid}|{out}")
     for tx, tz, why in skipped:
         log(f"ground: tile ({tx:.0f}, {tz:.0f}) left: {why}")
     return lines
+
+
+HF_BYTES = 133 * 133 * 2
+MAIN_PLANES = HF_BYTES + 2381
+
+
+def _load(terrain, gid):
+    with open(os.path.join(terrain, "chunks", f"{gid}.bin"), "rb") as f:
+        return bytearray(f.read())
+
+
+def _planes(data, start):
+    """A writable view of the 66 x 66 planes from start to the chunk's end (None when they do not fit)."""
+    n = len(data) - start
+    if n < 0 or n % (N * N):
+        return None
+    return np.frombuffer(data, np.uint8, n, start).reshape(-1, N, N)
+
+
+def _cells(mask66):
+    """The 35 x 35 map's cells (8 m, a border of one: cell (r, c) at x0 + 8(c - 1)) over a 66 x 66 mask."""
+    out = np.zeros((35, 35), bool)
+    for r in range(35):
+        for c in range(35):
+            j, k = 2 * (r - 1) + 1, 2 * (c - 1) + 1          # the 4 m texel at the same place
+            if 0 <= j < N and 0 <= k < N:
+                out[r, c] = mask66[j, k]
+    return out
+
+
+def _mound(edits, terrain, records, where, x, z, radius, height, log):
+    """(test) A smooth mound in the heightfield: proof that the game reads the edited terrain chunks."""
+    tx, tz = np.floor(x / TILE) * TILE, np.floor(z / TILE) * TILE
+    i = where.get((float(tx), float(tz), TILE))
+    if i is None:
+        return
+    main = edits.setdefault(records[i][1], _load(terrain, records[i][1]))
+    H = np.frombuffer(main, "<u2", 133 * 133, 0).reshape(133, 133)
+    xs = tx + 2.0 * (np.arange(133) - 2)
+    zs = tz + 2.0 * (np.arange(133) - 2)
+    X, Z = np.meshgrid(xs, zs)
+    d = np.hypot(X - x, Z - z)
+    bump = np.where(d < radius, (np.cos(np.pi * d / radius) + 1) / 2 * height, 0.0)
+    H[...] = np.clip(H + np.round(bump * 32), 0, 65535).astype("<u2")
+    log(f"ground: test mound of {height} m at ({x:.0f}, {z:.0f}), radius {radius} m")
 
 
 if __name__ == "__main__":
