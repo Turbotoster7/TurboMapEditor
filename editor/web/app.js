@@ -901,7 +901,7 @@ function refreshStats() {
     ["sublevel", S.project.area || "—"],
     ["walls removed", (op.walls || []).length ? op.walls.join(", ") : "—"],
     ["OOB removed", (op.oob || []).length ? op.oob.join(", ") : "—"],
-    ["streaming / surfaces", `${op.streaming ? "off" : "—"} / ${op.drivable ? "drivable" : "—"}`],
+    ["streaming / surfaces", `${op.streaming ? "OFF (roads may vanish)" : "—"} / ${op.drivable ? "drivable" : "—"}`, op.streaming ? "warn" : ""],
     ["ground under roads", S.project.clearGrass ? "cleared (test)" : "—"],
     ["last build", lb ? `v${lb.version}, ${lb.at}` : "—"],
   ];
@@ -935,7 +935,11 @@ $("btnUndo").onclick = undo;
 $("btnRedo").onclick = redo;
 for (const id of ["projName", "projVersion", "projDesc", "extraLines", "optStreaming", "optDrivable", "optGround"])
   $(id).addEventListener("input", () => { setDirty(true); refreshStats(); });
-$("optStreaming").addEventListener("change", () => { S.project.open.streaming = $("optStreaming").checked; refreshStats(); });
+$("optStreaming").addEventListener("change", () => {
+  // (03.12: "all the roads vanished") the game's streaming control loads the sublevels; without it they may not load
+  if ($("optStreaming").checked && !confirm("Turning map streaming off can stop the map's sublevels loading: roads and buildings vanish (it did in TestVideo 2.7). Only for exploring past the bounds. Turn it off anyway?")) $("optStreaming").checked = false;
+  S.project.open.streaming = $("optStreaming").checked; refreshStats();
+});
 $("optDrivable").addEventListener("change", () => { S.project.open.drivable = $("optDrivable").checked; refreshStats(); });
 $("optGround").addEventListener("change", () => { S.project.clearGrass = $("optGround").checked; refreshStats(); });
 $("projectSelect").addEventListener("change", (e) => { if (e.target.value === "__new") newProject(); else openProject(e.target.value); });

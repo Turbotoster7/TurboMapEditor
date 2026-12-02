@@ -119,6 +119,8 @@ def build(project, log=print):
     base = f"{slug(title(project))}_v{project.get('version', '0.1')}"
     plan = os.path.join(MODS, base + ".txt")
     lines = plan_lines(project)
+    if project.get("open", {}).get("streaming"):
+        log("WARNING: map streaming is off - the map's sublevels may not load: roads and buildings vanish (TestVideo 2.7, 03.12)")
     # (02.12, experimental) the ground under the project's roads repainted: no grass, no stones
     if project.get("clearGrass"):
         try:

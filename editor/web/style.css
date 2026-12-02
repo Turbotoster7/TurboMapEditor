@@ -191,3 +191,4 @@ pre.log { flex: 1; min-height: 120px; }
   font: 700 14px var(--display); letter-spacing: .05em; text-transform: uppercase; padding: 0 14px; }
 .tools button + button { border-left: 1px solid var(--line-strong); }
 .tools button.on { background: var(--primary); color: var(--on-primary); }
+.risk { font: 600 10px var(--font); color: var(--on-primary); background: var(--amber); padding: 0 5px; border-radius: var(--radius); text-transform: uppercase; letter-spacing: .04em; }
