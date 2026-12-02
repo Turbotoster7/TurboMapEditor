@@ -1,0 +1,7 @@
+# built mods and their plans (the projects make them again)
+mods/
+# files taken from the game as they are (scripts/extract.ps1 takes them again)
+data/game/
+data/editor/areas_raw.json
+__pycache__/
+*.tmp
