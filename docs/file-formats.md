@@ -31,6 +31,41 @@ Records are cut at 256 m tile borders; u runs 0..1 across a road, v along it (-d
 at the edges. Reader: `scripts/decals.py`. The 3D meshes are tessellated at 0.5 m and lie on the terrain:
 a source of terrain heights where there are dirt roads (the R18 lake bed: 281.66).
 
+## The roads' streaming (decoded 03.12)
+
+Three ebx, all under the always-loaded `Levels/HP2/ROADS` subworld (identity transforms):
+
+    levels/hp2/roads/layer0_roads_streaming_schematics   WorldPartData "Levels/HP2/ROADS_Streaming_Schematics"
+        117 RaceStreamZoneEntityData
+            SubWorldBundleHashes   u32[1..5]  the sublevels the zone loads (BundleHash of SubWorldInfos)
+            NeighborZones          ptr[2..5]  zones of this file; symmetric, 150 pairs
+        1 RaceStreamControlEntityData a3cbb586-b1a1-461c-876d-c92088f0ed67
+            SubWorldInfos          197 x {BundleName, BundleHash, ParentBundleHash, InstallStage,
+                                          BundleHeapInfo {HeapType, InitialSize, AllowGrow}}
+            DefaultStartTransform  identity;  EnableOnStartup false
+    levels/hp2/roads/layer1_roads_streaming              WorldPartData "Levels/HP2/ROADS_Streaming"
+        117 VolumeVectorShapeData  {Height 1500 (1490-1547), Points x,y,z (y 0 on 111, one y a shape),
+                                    IsClosed true, Tension 0} - in no Objects list: reached by the links
+    Levels/HP2/ROADS (SubWorldData)  LinkConnections (269):
+        zone.Volumes       0x43a9589e -> its shape (117, one each)
+        zone.AdjacentZones 0x438fe3da -> a zone (150, one a neighbour pair - NeighborZones are them, both ways)
+        interface.RaceStreamControl 0x30bf85eb -> the control; control.InstallStageProgress 0x2739adfd ->
+        the interface (on to HP2's InstallStageProgressEntityData); two client events of the control
+        (0x852c2d9d, 0xcfaf7bc7) go to the interface and no further
+
+Field names from their hashes (Frostbite's `h = (h * 33) ^ c` from 5381). Up the chain: `Levels/HP2/HP2`
+links Freedrive's `RaceStreamControlEntity` (0x9dd60fb0, from its `GameplayEntityData`) to ROADS'
+`RaceStreamControl`. ROADS' 10 region subworlds (Desert, Mountain, Forest, Rural, ...) are
+`AutoLoad = False`; HP2 loads ROADS itself (`AutoLoad = True`). No res belongs to the streaming.
+
+`RoadTool zones <out.json>` writes all of it (`RoadTool conns <ebx> [filter]` prints any ebx's
+connections); `data/editor/stream_zones.json` is its tidy form:
+
+    {"control": guid, "subworlds": [{name, hash, parent, installStage, heap, heapSize}, ... 197],
+     "zones": [{guid, id (InternalId), shape (the outline's guid), outline [[x, z], ...],
+                y [bottom, bottom + height], sublevels [...], parents [the sublevels' parents],
+                neighbors [zone guids], withNeighbors [its sublevels and its neighbours']}, ... 117]}
+
 ## The AI road network: `levels/hp2/roadai/rn_hp2pc32`
 
 See ai-road-network.md: header, groups, roads (names), nodes, profiles, 112-byte Bezier segments; the

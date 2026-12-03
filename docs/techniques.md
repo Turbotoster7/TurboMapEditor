@@ -47,6 +47,67 @@ The second part: 31 physics materials are `VstNonDrivable` (a car on them is res
 (Open Areas' main mod uses `VstSlow`). With no streaming zones more of the map stays loaded: memory is
 the price - test in a long session. Open Areas recommends Grabuss' No Reset mod with it.
 
+The maintainer's test (03.12) showed the price is higher: with the zones and the control gone **no**
+sublevel loads (every road and building vanished) - the ROADS subworld's 10 region subworlds are all
+`AutoLoad = False`, the control is the only thing that loads them. Do not remove the zones: draw the
+zone that loads your sublevel over the new ground (`zoneshape`, next section).
+
+## Streaming zones (03.12)
+
+What the roads' streaming loads, decoded from the data (`RoadTool zones`, `RoadTool conns`; the layout in
+file-formats.md, the export in `data/editor/stream_zones.json`):
+
+- **117 zones**, each one polygon (a `VolumeVectorShapeData`, closed, height 1500 m from y 0) and a list
+  of 1-5 sublevels (`SubWorldBundleHashes`, named by the control's 197 `SubWorldInfos`). A sublevel's
+  parents (`r18_master`, `desert`) are never named by a zone: they come with it (`ParentBundleHash`).
+- **The zones never overlap** (a 100 m grid: every point in one zone or none) and they are corridors
+  200-500 m wide along the roads: most of the county between the roads is in **no zone**.
+- 48 of the 117 polygons are concave and the windings are mixed (38 one way, 79 the other): the game
+  takes any simple polygon.
+- Each zone lists its neighbours (`NeighborZones`, 150 pairs, both ways; the same pairs as the
+  `AdjacentZones` links). Nothing is timed or speed-based: the zone, the control (`SubWorldInfos`,
+  `DefaultStartTransform` identity, `EnableOnStartup` false) and their links are all there is; no res.
+- The control is handed to Freedrive's `GameplayEntityData` (link `RaceStreamControlEntity`): the game
+  mode drives it with the player's car. It reports to the install stages (`InstallStageProgress`).
+- **The terrain and its collision are always loaded** (`TerrainEntityData` + `TerrainPhysicsComponentData`
+  in `Levels/HP2/HP2` layer0_default). The sublevels hold the roads (mesh and physics), the static model
+  groups (rocks, buildings, their baked collision), the invisible walls and the out-of-bounds rules -
+  and the road parts a mod puts there.
+
+R18 (Dust Lake City): `r18_sl4` is loaded by **one zone, 88** (`9e9db1c8-...`, with `r18_sl6_cliffwall`
+and `r18`), a 840 x 500 m quad along the lake road; its neighbours are 71 (`r18_sl3`) and 42
+(`r18_sl5`). The road runs 200-240 m from its north-west side: past that there is no zone. Dust Lake
+City (-3770, 2580) is in zone 88 (74 m from zone 71); (-4300, 2750), (-4700, 2900), (-5000, 3000) and the
+mesa (-5350, 3450) are in no zone (`mods/_work/streaming/zones.png`, `zones_r18.png`).
+
+Not in the data - what the game does with the car in no zone (keeps the last zone's sublevels, or drops
+them), and whether the neighbours' sublevels are loaded ahead. The Open Areas author's "the world
+unloads past the bounds" says it drops them; the terrain stays, so a car "falls" only where it stood on
+sublevel ground (a road part, a bridge, a rock). `TurboRivals streaming test B` measures it (below).
+
+### Keeping a sublevel loaded over new ground: `zoneshape`
+
+    zoneshape|<zone guid, or a sublevel one zone loads>|x,z;x,z;...[|force]
+
+The zone's outline (the shape its `Volumes` link points at, in `layer1_roads_streaming`) gets the new
+points, at its old y and height. One ebx changes; no object is added and the zone graph stays as it
+was, so the zone keeps loading what it loaded, now over more ground. RoadTool refuses (SKIP) an outline
+that leaves out part of the old one (its roads would lose their streaming) or enters another zone (the
+game has one zone a place) - `|force` overrides; it checks on a 10 m grid and prints the areas. Keep the
+old corners and run the new side along a neighbour's edge (its exact points from stream_zones.json),
+never through a zone that is not the zone's neighbour. A project carries the line in its `extra`.
+
+The test (`mods/_work/streaming/stream_test_A.plan`): zone 88 drawn from its 4 corners to 11 points,
+0.42 -> 2.41 km2 (the largest zone of the game is 0.97 km2), its south side along zone 71's edge,
+over the lake bed and the mesa:
+
+    zoneshape|levels/hp2/r18_sl4|-3747.688,2445.012;-4093.869,2831.020;-4213.196,2739.385;-4581.035,2387.281;-4950,2400;-5650,3000;-5700,3700;-5150,3800;-4300,3700;-3613.895,3517.913;-3265.450,3187.117
+
+In-game test (the maintainer's): `TurboRivals streaming test A/B v0.1` - four road parts (r18_sl4's
+Part5) square to the R18 road from (-3875, 2789): 300 m (-4118, 2965), 700 m (-4442, 3200), 1200 m
+(-4846, 3494), and on the mesa (-5320, 3400, y 437.6); R18_SL4's walls and the out-of-bounds rules of
+R18_SL3/4/5 out, no surface resets. B keeps the game's zones, A has zone 88 drawn. Each alone.
+
 ### Objects in a static model group (fences, clusters, barriers)
 
 Most small things a sublevel shows are members of its `StaticModelGroupEntityData`: the ebx holds per
