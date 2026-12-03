@@ -104,7 +104,9 @@ def clear(project, outdir, log=print, margin=1):
     lo, hi = ours.reshape(-1, 2).min(0), ours.reshape(-1, 2).max(0)
     os.makedirs(outdir, exist_ok=True)
     edits, skipped = {}, []
-    for tz in np.arange(np.floor((lo[1] - TEX) / TILE) * TILE, hi[1] + TEX, TILE):
+    # (03.12, grass tests 0.1-0.3: repainting the masks left the grass where it was) the masks are painted
+    # only when a project asks (paintMasks); the ground is cleared by burying it (_bury, below)
+    for tz in (np.arange(np.floor((lo[1] - TEX) / TILE) * TILE, hi[1] + TEX, TILE) if project.get("paintMasks") else []):
         for tx in np.arange(np.floor((lo[0] - TEX) / TILE) * TILE, hi[0] + TEX, TILE):
             i = where.get((float(tx), float(tz), TILE))
             if i is None or not records[i][2]:
@@ -141,6 +143,7 @@ def clear(project, outdir, log=print, margin=1):
                 f"({0 if P is None else P.shape[0]} + {0 if Q is None else Q.shape[0]} planes)")
     for x, z, r, h in project.get("testMound", []):
         _mound(edits, terrain, records, where, x, z, r, h, log)
+    _bury(project, edits, terrain, records, where, log)
     lines = []
     # (03.12) the layer-mask chunks are in no bundle Frosty knows, so their change was never applied (grass
     # test 0.1): RoadTool puts such a chunk into the project's sublevel bundle, where its main chunk is
@@ -181,6 +184,108 @@ def _cells(mask66):
             if 0 <= j < N and 0 <= k < N:
                 out[r, c] = mask66[j, k]
     return out
+
+
+BURY = 1.7          # metres under the road's surface: the tallest grass (1.5 m) stays below the asphalt
+# the trench's sides, all under the asphalt: full depth up to 3 m inside the road's edge, none 0.5 m inside it
+# (a first try reached the edge: a 1.3 m pit beside the road)
+EDGE_IN, EDGE_OUT = 3.0, -0.5
+END_IN, END_OUT = 4.0, 3.0       # a free end: no trench in its last 4 m, the ground up to the road over 3 m before it
+
+
+def _road_pieces(project):
+    """Each road part's start and end in the world (x, y, z), its half width, and the world point of any local point."""
+    with open(os.path.join(DATA, "editor", "catalog.json"), encoding="utf-8") as f:
+        cat = {i["name"]: i for i in json.load(f)}
+    out = []
+    for o in project.get("objects", []):
+        it = cat.get(o["bp"])
+        if o.get("layer") != "roads" or not it or not it.get("ends"):
+            continue
+        if o.get("rot"):
+            R = np.array(o["rot"], float).reshape(3, 3).T                    # columns: right, up, forward
+        else:
+            a = np.radians(o.get("yaw", 0.0))
+            R = np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]]).T
+        at = np.array([o["x"], o.get("y", 0.0), o["z"]])
+        S, E = np.array(it["ends"][:3]), np.array(it["ends"][3:])
+        c = E - S
+        right = np.array([c[2], 0.0, -c[0]]) / max(1e-6, np.hypot(c[0], c[2]))
+        out.append({"S": at + R @ S, "E": at + R @ E, "half": (it.get("width") or 15.0) / 2,
+                    "surface": (lambda t, l, R=R, at=at, S=S, c=c, right=right: at + R @ (S + t * c + l * right))})
+    return out
+
+
+def _bury(project, edits, terrain, records, where, log):
+    """The ground under the project's roads lowered BURY m under their surface, so the grass and stones the
+    terrain sows there stay under the asphalt (03.12: the game reads edited heightfields - grass test 0.2's
+    mound - and grass tests 0.1-0.3 showed that repainting the masks does not clear the grass). At a road's
+    free ends the ground comes up to its surface instead: no step on the way on or off."""
+    pieces = _road_pieces(project)
+    if not pieces:
+        return
+    ends = [p["S"] for p in pieces] + [p["E"] for p in pieces]
+
+    def free(pt):
+        return sum(1 for e in ends if np.hypot(e[0] - pt[0], e[2] - pt[2]) < 1.5) <= 1
+    for p in pieces:
+        p["freeS"], p["freeE"] = free(p["S"]), free(p["E"])
+    pts = np.array([q for p in pieces for q in (p["S"], p["E"])])
+    lo, hi = pts[:, [0, 2]].min(0) - 40, pts[:, [0, 2]].max(0) + 40
+    tiles = 0
+    for tz in np.arange(np.floor(lo[1] / TILE) * TILE, hi[1], TILE):
+        for tx in np.arange(np.floor(lo[0] / TILE) * TILE, hi[0], TILE):
+            i = where.get((float(tx), float(tz), TILE))
+            if i is None:
+                continue
+            main = edits.get(records[i][1]) or _load(terrain, records[i][1])
+            H = np.frombuffer(main, "<u2", 133 * 133, 0).reshape(133, 133)
+            h = H.astype(float) / 32
+            X, Z = np.meshgrid(tx + 2.0 * (np.arange(133) - 2), tz + 2.0 * (np.arange(133) - 2))
+            new = h.copy()
+            for p in pieces:
+                S, E = p["S"], p["E"]
+                d = np.array([E[0] - S[0], E[2] - S[2]])
+                L = np.hypot(*d)
+                d /= L
+                rt = np.array([d[1], -d[0]])
+                t = ((X - S[0]) * d[0] + (Z - S[2]) * d[1]) / L          # 0..1 along the part
+                lat = (X - S[0]) * rt[0] + (Z - S[2]) * rt[1]             # metres right of its axis
+                near = (t > -(END_OUT + 1) / L) & (t < 1 + (END_OUT + 1) / L) & (np.abs(lat) < p["half"] + EDGE_OUT + 1)
+                if not near.any():
+                    continue
+                tt, ll = np.clip(t[near], 0, 1), lat[near]
+                surf = np.array([p["surface"](a, b)[1] for a, b in zip(tt, np.clip(ll, -p["half"], p["half"]))])
+                # depth across: full inside, to none just past the edge
+                across = np.clip((p["half"] + EDGE_OUT - np.abs(ll)) / (EDGE_IN + EDGE_OUT), 0, 1)
+                # depth along: none in the last END_IN m of a free end
+                s = t[near] * L
+                along = np.ones_like(s)
+                if p["freeS"]:
+                    along = np.minimum(along, np.clip(s / END_IN, 0, 1))
+                if p["freeE"]:
+                    along = np.minimum(along, np.clip((L - s) / END_IN, 0, 1))
+                target = surf - BURY * across * along
+                cur = new[near]
+                # under the road: never above its surface less 5 cm; in the trench: down to the target
+                inside = (np.abs(ll) <= p["half"]) & (t[near] >= 0) & (t[near] <= 1)
+                cur = np.where(inside, np.minimum(cur, surf - 0.05), cur)
+                cur = np.where(across * along > 0, np.minimum(cur, target), cur)
+                # a free end's way on: the ground rises to the road over END_OUT m before it
+                for free_end, outside in ((p["freeS"], t[near] < 0), (p["freeE"], t[near] > 1)):
+                    if not free_end:
+                        continue
+                    dist = np.where(t[near] < 0, -t[near] * L, (t[near] - 1) * L)
+                    ramp = outside & (np.abs(ll) <= p["half"]) & (dist <= END_OUT)
+                    up = surf - 0.05 - 0.04 * dist                  # 4 cm a metre down from the road's edge
+                    cur = np.where(ramp, np.maximum(cur, up), cur)
+                new[near] = cur
+            if np.any(np.abs(new - h) > 0.01):                     # only a tile that changes goes into the mod
+                H[...] = np.clip(np.round(new * 32), 1, 65535).astype("<u2")
+                edits[records[i][1]] = main
+                tiles += 1
+    log(f"ground: the ground under {len(pieces)} road parts buried {BURY} m in {tiles} terrain tiles; "
+        f"{sum(p['freeS'] for p in pieces) + sum(p['freeE'] for p in pieces)} free ends ramped up to the road")
 
 
 def _mound(edits, terrain, records, where, x, z, radius, height, log):
