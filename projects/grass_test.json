@@ -1,8 +1,8 @@
 {
  "format": 1,
  "name": "TurboRivals grass test",
- "version": "0.6",
- "description": "Test 0.6: three road parts on the R18 lake bed; no burying - only the terrain's layer masks under them repainted, the mask chunk now written where the game looks for it (its global chunks0.toc). Test it alone.",
+ "version": "0.7",
+ "description": "Test 0.7: three road parts on the R18 lake bed, the ground under them buried 8 m; sealed mostly outside their edges, only in the first metre at free ends, not at all at joints (fewer bushes). Test it alone.",
  "area": "r18_sl4",
  "layers": {
   "static": "levels/hp2/r18_sl4/layer2_r18_sl4_dz1_static",
@@ -47,6 +47,6 @@
    "layer": "roads"
   }
  ],
- "paintMasks": true,
- "bury": false
+ "paintMasks": false,
+ "bury": true
 }
