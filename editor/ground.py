@@ -32,14 +32,14 @@ def _basis(o):
     return (np.cos(a), -np.sin(a)), (np.sin(a), np.cos(a))
 
 
-def project_triangles(project):
-    """The project's road parts as world (x, z) triangles: an array (n, 3, 2)."""
+def project_triangles(project, only=None):
+    """The project's road parts as world (x, z) triangles: an array (n, 3, 2); only: object indices to take."""
     with open(os.path.join(DATA, "editor", "road_parts.json"), encoding="utf-8") as f:
         shapes = json.load(f)
     out = []
-    for o in project.get("objects", []):
+    for k, o in enumerate(project.get("objects", [])):
         t = shapes.get(o["bp"])
-        if o.get("layer") != "roads" or not t:
+        if o.get("layer") != "roads" or not t or (only is not None and k not in only):
             continue
         (rx, rz), (fx, fz) = _basis(o)
         L = np.asarray(t, dtype=float).reshape(-1, 2)
@@ -57,11 +57,18 @@ def game_triangles():
     return np.asarray(tris, dtype=float)
 
 
-def raster(tris, x0, z0):
-    """Which of a tile's 66 x 66 mask texels lie under the triangles."""
-    xs = x0 + (np.arange(N) - 1) * TEX
-    zs = z0 + (np.arange(N) - 1) * TEX
+def raster(tris, x0, z0, tex=TEX):
+    """Which of a node's 66 x 66 mask texels lie under the triangles (tex: the node's size / 64); on a coarse
+    node, where a road is narrower than a texel, also the texels its triangles' middles fall in."""
+    xs = x0 + (np.arange(N) - 1) * tex
+    zs = z0 + (np.arange(N) - 1) * tex
     out = np.zeros((N, N), bool)
+    if tex > TEX and len(tris):
+        mid = tris.mean(axis=1)
+        c = np.round((mid[:, 0] - x0) / tex + 1).astype(int)
+        r = np.round((mid[:, 1] - z0) / tex + 1).astype(int)
+        ok = (c >= 0) & (c < N) & (r >= 0) & (r < N)
+        out[r[ok], c[ok]] = True
     lo, hi = tris.min(axis=1), tris.max(axis=1)
     near = (hi[:, 0] >= xs[0] - 1) & (lo[:, 0] <= xs[-1] + 1) & (hi[:, 1] >= zs[0] - 1) & (lo[:, 1] <= zs[-1] + 1)
     for (ax, az), (bx, bz), (cx, cz) in tris[near]:
@@ -94,28 +101,33 @@ def clear(project, outdir, log=print, margin=1):
     if not os.path.exists(os.path.join(terrain, "tree.bin")):
         log("ground: no terrain data (scripts/extract.ps1) - the grass stays")
         return []
-    ours = project_triangles(project)
-    if not len(ours):
+    ours = project_triangles(project, set(project["maskParts"]) if "maskParts" in project else None)
+    if not len(project_triangles(project)):
         return []
     tree = open(os.path.join(terrain, "tree.bin"), "rb").read()
     records = T.table(tree)
-    where = {p: i for i, p in enumerate(T.nodes(records))}
+    pos = T.nodes(records)
+    where = {p: i for i, p in enumerate(pos)}
     game = game_triangles()
-    lo, hi = ours.reshape(-1, 2).min(0), ours.reshape(-1, 2).max(0)
     os.makedirs(outdir, exist_ok=True)
     edits, skipped = {}, []
-    # (03.12, grass tests 0.1-0.3: repainting the masks left the grass where it was) the masks are painted
-    # only when a project asks (paintMasks); the ground is cleared by burying it (_bury, below)
-    for tz in (np.arange(np.floor((lo[1] - TEX) / TILE) * TILE, hi[1] + TEX, TILE) if project.get("paintMasks") else []):
-        for tx in np.arange(np.floor((lo[0] - TEX) / TILE) * TILE, hi[0] + TEX, TILE):
-            i = where.get((float(tx), float(tz), TILE))
-            if i is None or not records[i][2]:
-                continue
-            mine = raster(ours, tx, tz)
+    # (03.12, grass tests 0.1-0.3 and 0.6: the leaf tiles' masks repainted - and, 0.6, found written into the
+    # game's patched chunks0.toc - left the grass where it was) the masks are painted only when a project asks
+    # (paintMasks), on every level of the terrain's tree (test 0.7: does the grass come from a coarser one?)
+    todo = []
+    if project.get("paintMasks") and len(ours):
+        lo, hi = ours.reshape(-1, 2).min(0), ours.reshape(-1, 2).max(0)
+        todo = [i for i, (nx, nz, size) in enumerate(pos)
+                if records[i][2] and nx - size / 64 <= hi[0] and nx + size * 65 / 64 >= lo[0] and nz - size / 64 <= hi[1] and nz + size * 65 / 64 >= lo[1]]
+    for i in todo:
+        tx, tz, size = pos[i]
+        tex = size / 64
+        if True:
+            mine = raster(ours, tx, tz, tex)
             if not mine.any():
                 continue
             mine = grow(mine, margin)
-            road = raster(game, tx, tz) & ~mine
+            road = raster(game, tx, tz, tex) & ~mine
             core = road & ~grow(~road, 1)
             take = core if core.sum() >= 8 else road
             if take.sum() < 8:
@@ -139,7 +151,7 @@ def clear(project, outdir, log=print, margin=1):
                 if road_cells.any():
                     vals, counts = np.unique(M[road_cells], return_counts=True)
                     M[cells] = vals[np.argmax(counts)]
-            log(f"ground: tile ({tx:.0f}, {tz:.0f}): {int(mine.sum())} texels repainted with the ground under the game's road "
+            log(f"ground: {size:.0f} m node ({tx:.0f}, {tz:.0f}): {int(mine.sum())} texels repainted with the ground under the game's road "
                 f"({0 if P is None else P.shape[0]} + {0 if Q is None else Q.shape[0]} planes)")
     for x, z, r, h in project.get("testMound", []):
         _mound(edits, terrain, records, where, x, z, r, h, log)
@@ -195,23 +207,24 @@ LIP = 0.02          # the lip: this far under the road's surface
 # the lip runs from 0.6 m outside a road's edge to 2.4 m inside it: 3 m, more than a heightfield cell's
 # diagonal (2.8 m) - the grid lies at any angle to a road, and a narrower lip let the ground between the
 # samples dip up to 0.55 m under the edge (checked 03.12)
-LIP_IN = 2.4
-LIP_OUT = 0.6
+LIP_IN = 1.4
+LIP_OUT = 1.6
 WALL = 2.0          # then the ground goes down to BURY over this much
-JOINT_LIP = 1.6     # at a joint between two parts the lip is this wide on each side
-END_LIP = 3.0       # and at a free end, under the road's first metres (1 m bands left 0.8 m dips, checked);
-                    # a joint's dip is under the asphalt: nothing to see there
+END_LIP = 2.0       # at a free end the lip is only under the road's first 2 m (1 m left a 0.35 m slit): the ground before it is
+                    # raised to the road instead (test 0.5: a 3 m lip across the road grew bushes there)
+# (test 0.5: bushes on the shoulders and at the joints, where the lip held the ground at the road) the lip is
+# now 1.6 m outside the edge and 1.4 m in (1 m in left 0.37 m gaps) - and a joint has none: it is all under the asphalt
 END_OUT = 3.0       # before a free end the ground rises to the road over 3 m
 
 
-def _road_pieces(project):
+def _road_pieces(project, only=None):
     """Each road part's start and end in the world (x, y, z), its half width, and the world point of any local point."""
     with open(os.path.join(DATA, "editor", "catalog.json"), encoding="utf-8") as f:
         cat = {i["name"]: i for i in json.load(f)}
     out = []
-    for o in project.get("objects", []):
+    for k, o in enumerate(project.get("objects", [])):
         it = cat.get(o["bp"])
-        if o.get("layer") != "roads" or not it or not it.get("ends"):
+        if o.get("layer") != "roads" or not it or not it.get("ends") or (only is not None and k not in only):
             continue
         if o.get("rot"):
             R = np.array(o["rot"], float).reshape(3, 3).T                    # columns: right, up, forward
@@ -232,7 +245,7 @@ def _bury(project, edits, terrain, records, where, log):
     terrain sows there stay under the asphalt (03.12: the game reads edited heightfields - grass test 0.2's
     mound - and grass tests 0.1-0.3 showed that repainting the masks does not clear the grass). At a road's
     free ends the ground comes up to its surface instead: no step on the way on or off."""
-    pieces = _road_pieces(project)
+    pieces = _road_pieces(project, set(project["buryParts"]) if "buryParts" in project else None)
     if not pieces:
         return
     ends = [p["S"] for p in pieces] + [p["E"] for p in pieces]
@@ -273,8 +286,8 @@ def _bury(project, edits, terrain, records, where, log):
                 s = tn * L
                 # how far in from the nearest edge or end: lips at the edges, at free ends and (narrower) at joints
                 edge_in = p["half"] - np.abs(ll)
-                end_in = np.minimum(s + LIP_IN - (END_LIP if p["freeS"] else JOINT_LIP),
-                                    (L - s) + LIP_IN - (END_LIP if p["freeE"] else JOINT_LIP))
+                end_in = np.minimum(s + LIP_IN - END_LIP if p["freeS"] else np.full_like(s, 1e9),
+                                    (L - s) + LIP_IN - END_LIP if p["freeE"] else np.full_like(s, 1e9))
                 inward = np.minimum(edge_in, end_in)
                 depth = np.where(inward < LIP_IN, LIP,
                                  LIP + (BURY - LIP) * (0.5 - 0.5 * np.cos(np.pi * np.clip((inward - LIP_IN) / WALL, 0, 1))))
