@@ -22,6 +22,9 @@ import shutil
 import subprocess
 import sys
 
+# (03.12) run as `python -I editor/project.py build ...`, -I leaves the script's folder off the path: without
+# this the ground module was not found and a build went out with the grass under its roads
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 MODS = os.path.join(ROOT, "mods")
@@ -131,7 +134,7 @@ def build(project, log=print):
             if project.get("bury", True):
                 lines += ground.backing(project, log)
         except ImportError as e:
-            log(f"ground: not cleared ({e}: numpy is needed)")
+            log(f"WARNING: the ground is not cleared ({e})")
     with open(plan, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     out = os.path.join(MODS, mod_file(project))
