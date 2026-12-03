@@ -76,6 +76,106 @@ tail past the profile points is mapped only in part. Reader: `scripts/airoad.py`
 Havok 2012 `hkpStaticCompoundShape`; R18_SL4: 435 instances x 64 B from 0x590 {translation (x, y, z,
 w), rotation (quaternion), scale, extra}, in the order of the group members' `PhysicsPartRange`.
 
+The instance, all 277 files (03.12, `scripts/road_library.py scale`), as f32 unless noted:
+
+| Bytes | What |
+|---|---|
+| 0-15 | translation x, y, z; w holds the instance flags as an int24: 1 leaf, 2 has transform, 4 has scale, 8 flip |
+| 16-31 | rotation, a quaternion (x, y, z, w) |
+| 32-47 | scale x, y, z; w holds another int24 |
+| 48-63 | the shape reference, the collision filter and the user data (0x1000000 + the member's part) |
+
+Counts over the 368 334 instances:
+
+- Flags: 7 on 165 840 instances, 3 on 119 434, 6 on 52 440, 2 on 20 128, 1 on 10 492.
+- 42 612 instances are scaled, 20 of them non-uniformly. The scale runs from 0.036 to 11.2.
+- None is negative, and none has the flip flag.
+
+## Road parts: `tool/RoadLib.exe` output and `data/editor/road_library.json` (03.12)
+
+**The game's data.** A road part is a `RoadBlueprint` (or `IntersectionBlueprint`) named
+`Levels/HP2/Roads/<sublevel>-Road-<guid>-PartN`, holding one `StaticModelEntityData`:
+
+- **The mesh:** a `RigidMeshAsset` with `ProceduralAnimationTypeRoad` and the `RoadDefault` LodGroup.
+  - It has one LOD, with sections named like `Mat1_R18_SunValleyRun_Asphalt_DriveableSurface_Dry`.
+  - Vertex layout: position Float3 at +0, TexCoord0 Half2 at +40, stride 64. Indices are 16-bit, local
+    to their section.
+  - The geometry is a ribbon. u runs across the road. v runs along it but wraps (it is not monotone).
+    The line markings are their own 1.25 m wide strips, each with its own v rows.
+- **Textures:** only through the sublevels' `MeshVariationDatabase` entries (117 databases, 125
+  textures, 143 MB). The shaders and the LodGroup are global.
+- **Physics:** `PhysicsEntityData` points to a `HavokAsset` whose res `..._Physics_Win32` is a Havok
+  2012.2.0-r1 packfile. It holds a `HavokPhysicsContainer` with two rigid bodies, `RBTypeRaycast` and
+  `RBTypeCollision`, over an `hkpBvCompressedMeshShape`.
+
+**RoadLib** (`tool/build_roadlib.ps1`; run it with the Frosty work folder as the current directory). Its
+outputs go to `data/game/roadlib/`, which is not in git:
+
+- **`parts <dir>`** writes two files:
+  - `parts.tsv`, one row per part: index, name, type, bundles, object, visible, mesh, mesh_res, lods,
+    lod_chunks, vertices, triangles, sections (`name:count;...`), physics, physics_res, rigid_bodies,
+    body_types, textures, road_data, streamed, locators.
+  - `meshes.bin`, little-endian, repeated per part:
+    - `i32 index, i32 sections`, then per section:
+    - `u16 n, n bytes name`
+    - `i32 vertices, i32 triangles`
+    - vertices x 7 f32 (x y z u0 v0 u1 v1, in the part's own frame)
+    - triangles x 3 i32 (indices into the section's vertices)
+- **`refs <out.tsv>`**: every `*ReferenceObjectData` in every Blueprint, WorldPartData, SubWorldData and
+  LevelData (13 024 assets; about 2 min 20 s). Columns: holder, holder_type, ref_type, blueprint,
+  blueprint_type, object, physics, mesh, then the transform as rx ry rz ux uy uz fx fy fz tx ty tz
+  (right, up, forward, translation).
+- **`groups <out.tsv>`**: the members of every `StaticModelGroupEntityData`. Columns: holder, group,
+  member, blueprint, instances, kept (transforms kept in the ebx), parts_first, parts_last, parts_per,
+  part_components, i, then the same 12 transform numbers (empty when none is kept).
+- **`roadtex <dir>`** writes two files:
+  - `roadtex.tsv`: mesh, database, variation, textures (comma-separated).
+  - `textures.tsv`: name, res, chunk (bytes), bundles.
+- **`resdump <regex> <dir>`**: raw res plus `index.tsv`. The scale scan reads
+  `resdump "staticmodelgroup.*physics" data/game/roadlib/smg`.
+
+**`road_library.json`** = `{"meta": {made, source, frame, fields, joins}, "parts": [...]}`.
+
+- Frames are (right, up, forward), with x east, y up and z north.
+- Heading = atan2(forward.x, forward.z) in degrees, as RoadTool's yaw.
+- All positions are in the part's own frame. To put a part in the world: world = R · local + T, with R's
+  columns right, up, forward.
+
+Fields of every part:
+
+| Field | What |
+|---|---|
+| id, bp | the part's short and full name |
+| type | `road` or `intersection` |
+| sub, region | sublevel, region |
+| family | the drivable section's material (one road style, one width) |
+| sections, triangles | the mesh's sections and triangle count |
+| bytes | `{mesh, physics, textures, texturesNewInR18}` (the last: not in R18_SL4's loaded bundles) |
+| physics, visible | from the blueprint |
+| placed, at, layers, unrotated | the game's placements of it (always 1, unrotated) |
+| box | the mesh's bounding box |
+| outline | intersections only: the convex hull in plan, (x, z) pairs |
+
+Fields of road parts only:
+
+| Field | What |
+|---|---|
+| kind | `straight`, `curve`, `s-curve` or `unreadable` |
+| rows | how many full-width vertex rows the centreline was taken from |
+| length, hlength | 3-D and horizontal length, m |
+| width, widthEnds | median width; the width at each end |
+| turn | heading change from start to end, deg (+ = to the right) |
+| radius, rmin | mean radius (hlength / turn); the tightest radius over 12 m |
+| arcDev | how far the centreline strays from one circle |
+| grade, gradeMax | overall slope, %; the steepest 10 m |
+| bank, bankMax | the bank at the two ends, deg (+ = right edge higher); the most anywhere |
+| rise | height change, m |
+| start, end | the end rows' centres |
+| headings, pitch | the heading and pitch at each end |
+| frameStart, frameEnd | 9 numbers each: right, up, forward at the end rows; forward runs start to end |
+| c | the centreline (row centres) as flat x y z triples |
+| edges | per row: left x, z and right x, z |
+
 ## The terrain streaming tree: `levels/hp2/hp2_terrain/hp2_terrain.streamingtree_win32` (decoded 02.12)
 
 3 953 262 B. Reader: `scripts/terrain.py`.

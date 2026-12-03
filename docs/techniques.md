@@ -158,6 +158,143 @@ Copies of a road part (`Levels/HP2/Roads/R18_SL4-...-Part5`, 100.2 x 15.4 m) in 
 long axis (`R:` rotation, the editor's "nachylenie"). AI traffic and the cops do not use them: the AI
 reads only `levels/hp2/roadai/rn_hp2pc32` (see ai-road-network.md).
 
+## Road library (03.12)
+
+Every road part in the county is measured in `data/editor/road_library.json`. The fields are listed in
+file-formats.md under "Road parts". `python -I scripts/road_library.py` builds the file from what
+`tool/RoadLib.exe` reads out of the game (built by `tool/build_roadlib.ps1`), and writes a readable
+summary to `mods/_work/roads/road_library.txt`.
+
+- **1819 parts** under `Levels/HP2/Roads/`, in 162 sublevels of 34 regions:
+  - 1582 `RoadBlueprint`: curve 1213, straight 284, s-curve 83, 2 unreadable.
+  - 237 `IntersectionBlueprint`, measured as an outline only.
+  - Each part is a `StaticModelEntityData` with one rigid mesh (one LOD) and its own physics
+    (`HavokAsset ..._Physics_Win32`, with a raycast body and a collision body).
+  - Each part is **placed exactly once, unrotated**. Its mesh is in world axes, offset by the
+    placement's translation.
+- **What a part is:** a ribbon cut from the level editor's road spline, with its curve, slope and bank
+  baked in. Most are about 100 m (straights p10/p50/p90: 43.5/90.8/98.7 m). The shortest straights are
+  6.6, 7.2, 7.3, 11.3, 13.6 and 18.6 m. Texture u runs across the road and v along it. v wraps, so it
+  does not give the order of the rows.
+- **Families:** one per drivable-section material, so one road style and one width each. Parts of the
+  same width join cleanly. The largest:
+
+  | Family | Parts | Width |
+  |---|---|---|
+  | R21 Interstate01 | 107 | 23.2 m |
+  | R15 Grand Peak Drive | 80 | 15 m |
+  | R05 Eastwood Rise | 71 | 10 m |
+  | R01 Gullwing | 68 | 20 m |
+  | R14 Base Point Drive | 60 | 15 m |
+  | R18 Sun Valley Run | 55 | 15 m |
+
+- **Curves by mean radius:**
+
+  | Radius | Parts |
+  |---|---|
+  | under 30 m | 17 |
+  | 30-50 m | 16 |
+  | 50-80 m | 66 |
+  | 80-120 m | 100 |
+  | 120-200 m | 181 |
+  | 200-400 m | 334 |
+  | 400-1000 m | 331 |
+  | over 1000 m | 217 |
+
+  The tightest curves are R09 Lagoon Trail's old dusty hairpins (R 12-30 m, 12 m wide), R01 Gullwing,
+  Int_A, R26 (R 26-33 m) and R29 Sunset Tunnel (R 34 m, 163 deg).
+- **Twistiest regions**, in degrees of turn per km: R09 806, Int_A 542, R25 361, R29 330, R01 318,
+  R26 294, R23 289, R14 283.
+  - The mountains (y 430-990) are R14, R15, R16 and R17.
+  - R18, the lake, has 80 deg/km and no radius below 94 m.
+- **Steepest:** R15 Grand Peak Drive at 25 %, R17 Shortcut_Desert at 21.5 %.
+- **Most banked:** R25 at 13.5 deg, R16 Coyote Pass at 10.5 deg.
+- **Cost of bringing a part into another sublevel** (p50/p90/max):
+  - Mesh: 29/54/130 KB. Physics: 4/10/54 KB.
+  - Textures: 11-16 MB, up to 34 MB. They are paid once per road style.
+  - `bytes.texturesNewInR18` is what an R18_SL4 mod would add. It is 0 for R18's own style and for the
+    R16, R17 and R19 styles.
+  - Keep a sublevel's new data well under ~80 MB (see above).
+- **The extraction's check:** put back at their placements, the game's own consecutive parts meet within
+  0.007 m (p50; p90 0.024 m) and 0.001 deg of heading (p90 0.006 deg). Their pitch at a joint differs
+  by 0.14 deg (p90 0.65 deg). 1192 of 1266 pairs meet within 5 cm; the rest are forks and junctions,
+  not consecutive parts.
+
+### Scaling a placed part (03.12)
+
+**Verdict:** a scaled part is drawn correctly, but its collision is unproven, so do not rely on scaling.
+
+`python -I scripts/road_library.py scale` scans every placement transform in the game:
+
+- **ReferenceObjectData placements (37 961):**
+  - 3445 are scaled: 3206 uniformly, 239 non-uniformly. None is mirrored (determinant < 0).
+  - All 207 scaled placements with physics (a `StaticModelEntityData` with a `PhysicsEntityData`) are
+    **uniform**. Examples: rocks at 0.3-2.6, `BLDN_ER05_LogCabin_01` x 1.5, `RAMP_Planks` x 0.5,
+    `SGN_P25_GasStation01` x 2, `BLDG_R18_BrokenBridge` x 1.5.
+  - None of the 239 non-uniform ones has collision: `_NoCol` mesh proxies (111, e.g.
+    `MISC_RoadSupport_01` at 0.67/0.63/0.63), decals (90), static models without physics (21) and
+    prefabs (17).
+  - **No road part is ever scaled.**
+- **Static model groups** keep 9839 member transforms in the ebx: 4336 scaled, 1569 non-uniform, none
+  mirrored. None of them belongs to a member with physics.
+- **The baked Havok** (`staticmodelgroup_..._physics_win32`, 277 files, 368 334
+  `hkpStaticCompoundShape` instances):
+  - 42 612 instances are scaled, 20 of them non-uniformly: 10 members, each twice (a raycast and a
+    collision body). Examples: `ROCK_R17_Rock_04` at 0.49/0.21/0.49, `VRG_Desert_Hills_Wall_Part01` at
+    1.5/1.75/1.5, `MISC_12_I04_Concrete_Cylinder` at 1.3/0.8/1.3.
+  - No instance has the flip flag.
+
+What this means:
+
+- The renderer draws non-uniform scale: the game uses it in 239 placements.
+- Havok's static compound accepts non-uniform scale when it is **baked** into a group's compound.
+- A part placed by reference is different: its body is built at run time from its own `HavokAsset`. The
+  game only ever does that at uniform scale. Its rigid body transform (`hkTransform`) has no scale, so
+  the scale would have to be applied to the shape when the body is made. Whether the engine does that
+  for a non-uniform matrix is not proven.
+- So a 100 m straight scaled to 25 m would be drawn 25 m long, with its lane dashes squeezed four times
+  (v stretches with it). Its collision may stay 100 m long.
+- Mirroring is never used, because it turns the triangles' winding inside out. **Reverse a part
+  instead:** turn it 180 deg. A left curve driven the other way is a right curve, and a climb becomes a
+  descent.
+
+**The smallest in-game test:**
+
+1. In R18_SL4's `*_streamedroadmesh` layer, place two copies of `R18_SL4-...-Part5` on the lake bed,
+   raised 3 m with nothing under them.
+2. Scale one along its length only: multiply `rot`'s forward vector by 0.25, so it is 25 m long.
+3. Scale the other uniformly by 0.5.
+4. Drive along each one and off its visible end. If the car drops at the end, collision follows the
+   scale. If it drives on through the air (for up to 100 m), it does not.
+5. Also check whether the wheels sit on the visible surface.
+
+Until this test is done, use whole parts at scale 1, with the short straights above as fillers.
+
+### The road solver (prototype, 03.12)
+
+Run `python -I scripts/road_solver.py demo`, or give it a `path.json` with
+`{"path": [[x, z], ...], "families": [...]}`. It chains library parts along a drawn line:
+
+- Each next part's start is put on the last part's end point with the same heading and bank, so a joint
+  has no gap and no kink in plan by construction.
+- Its pitch stays within 1 deg of the last part's end pitch (the game's own joints: p90 0.65 deg). Within
+  that, the pitch is chosen to follow a smoothed design line of the ground under the path.
+- Parts are used either way round, never mirrored.
+- A beam search keeps the chains closest to the path and the design line.
+- The output objects are `bp, x, y, z, yaw, pitch, roll, rot, layer: "roads"`; `rot` is authoritative.
+  The joints are checked again from the written numbers alone.
+
+| Demo (`mods/_work/roads/demo_*`) | Parts | Joints: gap / heading / pitch kink | Off the path max / rms | Off the design line | Cut/fill |
+|---|---|---|---|---|---|
+| lake: 1 km west of (-3900, 2600), R18 Sun Valley Run only | 11 | 0.09 cm / 0.000 deg / 1.0 deg | 2.4 / 0.9 m | 1.1 m | -1.3..+1.5 m |
+| climb: 1 km at 8 % with two hairpins, (1920, -3480), R14/R15/R17/R27 | 12 | 0.12 cm / 0.000 deg / 1.0 deg | 4.3 / 1.5 m | 8.2 m | -10.7..+5.6 m |
+
+- The climb's hairpins are chained game curves (R 55-73 m, 78-105 deg each).
+- The cut/fill column shows where the design line leaves the ground. Fix it by raising or lowering the
+  heightfield there (terrain edits load in game), or by drawing the line round the spur.
+- Families of one width mix cleanly in plan, but each brings its own textures (see the costs above).
+- Next steps: the editor's "lay a road along a line" built on `solve()`, and the scale test.
+
 ## Grass and stones under a new road (testing)
 
 - The tufts and stones are the terrain's **mesh scattering**: 42 `TerrainMeshScatteringType`s on the
