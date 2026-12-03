@@ -133,6 +133,8 @@ static class Program
             }
             return 0;
         }
+        if (mode == "conns") return Conns(args[1], args.Length > 2 ? args[2] : "");   // (03.12) an ebx's event/property/link connections, whole
+        if (mode == "zones") return Zones(args[1]);                                     // (03.12) the roads' streaming zones -> JSON
         if (mode == "find") return Find(args[1]);
         if (mode == "objs") return Objs(args[1], args.Length > 2 ? int.Parse(args[2]) : 40);
         if (mode == "meshtris") return MeshTris(args[1], args[2]);
@@ -1777,6 +1779,17 @@ static class Program
                 Console.WriteLine("  ~ res " + f[1] + " <- " + f[2] + " (" + data.Length + " B)");
                 continue;
             }
+            if (f[0] == "zoneshape")                         // zoneshape|zone guid or sublevel|x,z;x,z;...[|force]: a streaming zone's new outline
+            {
+                // (03.12, the out-of-bounds softlock) what the roads' streaming loads is decided by 117 zones, each
+                // one polygon (a VolumeVectorShapeData in layer1_roads_streaming, linked from the zone in
+                // Levels/HP2/ROADS) and the sublevels it names; they tile the roads' corridors and leave the rest
+                // of the county in no zone. A zone's outline drawn larger keeps its sublevels loaded over the new
+                // ground: one ebx changed, no new object, the zone graph (NeighborZones/AdjacentZones) as it was.
+                if (ZoneShape(f, touched)) continue;
+                Console.WriteLine("SKIP: " + line);
+                continue;
+            }
             if (f[0] == "remove")                            // remove|layer|instance guid: an object out of a layer (an invisible wall)
             {
                 EbxAsset la = Asset(f[1]);
@@ -1952,6 +1965,111 @@ static class Program
         project.WriteToMod(outPath, project.ModSettings, false, System.Threading.CancellationToken.None);
         Console.WriteLine("mod written: " + outPath + " (" + new FileInfo(outPath).Length + " B)");
         return 0;
+    }
+
+    // (03.12) the zone a plan line names - its instance guid, or a sublevel only one zone loads
+    // (levels/hp2/r18_sl4 or r18_sl4) - and the guid of its outline, the shape its Volumes link points at
+    static object FindZone(string key, out Guid shape)
+    {
+        shape = Guid.Empty;
+        EbxAsset zl = Asset(StreamSchematics);
+        var zones = zl.Objects.Where(o => o.GetType().Name == "RaceStreamZoneEntityData").ToList();
+        object zone = zones.FirstOrDefault(o => ((dynamic)o).GetInstanceGuid().ExportedGuid.ToString().Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (zone == null)
+        {
+            string want = key.ToLowerInvariant();
+            if (!want.StartsWith("levels/")) want = "levels/hp2/" + want;
+            dynamic control = zl.Objects.FirstOrDefault(o => o.GetType().Name == "RaceStreamControlEntityData");
+            if (control == null) { Console.WriteLine("  (no RaceStreamControlEntityData: the streaming was taken out)"); return null; }
+            uint hash = 0;
+            foreach (dynamic i in (System.Collections.IEnumerable)control.SubWorldInfos)
+                if (((string)i.BundleName).Equals(want, StringComparison.OrdinalIgnoreCase)) hash = (uint)i.BundleHash;
+            if (hash == 0) { Console.WriteLine("  (no zone guid or streamed sublevel " + key + ")"); return null; }
+            var with = zones.Where(o => ((System.Collections.IEnumerable)((dynamic)o).SubWorldBundleHashes).Cast<object>().Any(h => Convert.ToUInt32(h) == hash)).ToList();
+            if (with.Count != 1)
+            {
+                Console.WriteLine("  (" + with.Count + " zones load " + want + ": name one by its guid - " + string.Join(", ", with.Select(o => ((dynamic)o).GetInstanceGuid().ExportedGuid)) + ")");
+                return null;
+            }
+            zone = with[0];
+        }
+        Guid zFile = Am.GetEbxEntry(StreamSchematics).Guid, zGuid = ((dynamic)zone).GetInstanceGuid().ExportedGuid;
+        foreach (dynamic c in (System.Collections.IEnumerable)((dynamic)Asset(StreamSubWorld).RootObject).LinkConnections)
+        {
+            var s = (FrostySdk.Ebx.PointerRef)c.Source; var t = (FrostySdk.Ebx.PointerRef)c.Target;
+            if (s.Type == FrostySdk.IO.PointerRefType.External && s.External.FileGuid == zFile && s.External.ClassGuid == zGuid
+                && (uint)(int)c.SourceFieldId == FieldVolumes && t.Type == FrostySdk.IO.PointerRefType.External) shape = t.External.ClassGuid;
+        }
+        if (shape == Guid.Empty) { Console.WriteLine("  (zone " + zGuid + " has no Volumes link)"); return null; }
+        return zone;
+    }
+
+    static bool InPolygon(double x, double z, List<double[]> p)
+    {
+        bool c = false;
+        for (int i = 0, j = p.Count - 1; i < p.Count; j = i++)
+            if ((p[i][1] > z) != (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
+        return c;
+    }
+
+    static List<double[]> Outline(object shape)
+    {
+        var l = new List<double[]>();
+        foreach (dynamic v in (System.Collections.IEnumerable)((dynamic)shape).Points) l.Add(new double[] { (float)v.x, (float)v.z });
+        return l;
+    }
+
+    static double Area(List<double[]> p)
+    {
+        double a = 0;
+        for (int i = 0, j = p.Count - 1; i < p.Count; j = i++) a += p[j][0] * p[i][1] - p[i][0] * p[j][1];
+        return Math.Abs(a) / 2;
+    }
+
+    static bool ZoneShape(string[] f, HashSet<string> touched)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (f.Length < 3) return false;
+        Guid shapeGuid;
+        object zone = FindZone(f[1], out shapeGuid);
+        if (zone == null) return false;
+        EbxAsset sl = Asset(StreamShapes);
+        var shapes = sl.Objects.Where(o => o.GetType().Name == "VolumeVectorShapeData").ToList();
+        dynamic shape = shapes.FirstOrDefault(o => ((dynamic)o).GetInstanceGuid().ExportedGuid == shapeGuid);
+        if (shape == null) { Console.WriteLine("  (no shape " + shapeGuid + " in " + StreamShapes + ")"); return false; }
+        var pts = new List<double[]>();
+        foreach (string p in f[2].Split(';'))
+        {
+            string[] xz = p.Split(',');
+            if (xz.Length != 2) { Console.WriteLine("  (a point is x,z: " + p + ")"); return false; }
+            pts.Add(new[] { double.Parse(xz[0], inv), double.Parse(xz[1], inv) });
+        }
+        if (pts.Count < 3) { Console.WriteLine("  (an outline needs 3 points or more)"); return false; }
+        bool force = f.Length > 3 && f[3] == "force";
+        var old = Outline((object)shape);
+        var others = shapes.Where(o => !ReferenceEquals(o, (object)shape)).Select(o => Outline(o)).ToList();
+        // checked on a 10 m grid: the new outline keeps all of the old one (the roads it covered stay
+        // streamed) and enters no other zone (in the game no two zones overlap: one zone a place)
+        double x0 = pts.Concat(old).Min(p => p[0]), x1 = pts.Concat(old).Max(p => p[0]), z0 = pts.Concat(old).Min(p => p[1]), z1 = pts.Concat(old).Max(p => p[1]);
+        int lost = 0, overlap = 0, cells = 0;
+        for (double x = x0; x <= x1; x += 10)
+            for (double z = z0; z <= z1; z += 10)
+            {
+                bool inNew = InPolygon(x, z, pts);
+                if (inNew) cells++;
+                if (!inNew && InPolygon(x, z, old)) lost++;
+                if (inNew && !InPolygon(x, z, old) && others.Any(o => InPolygon(x, z, o))) overlap++;
+            }
+        Console.WriteLine(string.Format(inv, "  zone {0}: outline {1} -> {2} points, about {3:0.00} km2 (was {4:0.00}); of the old area left out {5} x 100 m2, in other zones {6} x 100 m2",
+            ((dynamic)zone).GetInstanceGuid().ExportedGuid, old.Count, pts.Count, cells / 10000.0, Area(old) / 1e6, lost, overlap));
+        if ((lost > 0 || overlap > 0) && !force) { Console.WriteLine("  (refused: the new outline must hold the old one and stay out of the other zones; |force does it anyway)"); return false; }
+        float y = 0; foreach (dynamic v in (System.Collections.IEnumerable)shape.Points) { y = (float)v.y; break; }
+        var list = (System.Collections.IList)shape.Points;
+        list.Clear();
+        foreach (var p in pts) list.Add(Vec((float)p[0], y, (float)p[1]));
+        touched.Add(StreamShapes);
+        Console.WriteLine("  ~ streaming zone " + f[1] + " drawn anew: " + pts.Count + " points at y " + y.ToString(inv) + ", height " + ((float)shape.Height).ToString(inv));
+        return true;
     }
 
     // every object placed in the layers of one sublevel: (blueprint, layer, x, y, z)
@@ -2141,6 +2259,24 @@ static class Program
                         Console.WriteLine(string.Format("    id {0} {1}\n      trans {2} right {3} up {4} fwd {5} flags 0x{6:X8}", id,
                             bp == null ? "?" : bp.Name, V(t.trans), V(t.right), V(t.up), V(t.forward), (uint)r.Flags));
                     }
+                    // (03.12) the streaming zones' outlines: each one the mod draws anew, against the game's
+                    if (res.Name.Equals(StreamShapes, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var game = Am.GetEbx(Am.GetEbxEntry(StreamShapes), false).Objects.Where(o => o.GetType().Name == "VolumeVectorShapeData")
+                            .ToDictionary(o => (Guid)((dynamic)o).GetInstanceGuid().ExportedGuid, o => Outline(o));
+                        int same = 0;
+                        foreach (object o in asset.Objects.Where(o => o.GetType().Name == "VolumeVectorShapeData"))
+                        {
+                            Guid g = ((dynamic)o).GetInstanceGuid().ExportedGuid;
+                            var now = Outline(o);
+                            List<double[]> was;
+                            if (game.TryGetValue(g, out was) && was.Count == now.Count && was.Zip(now, (a, b) => Math.Abs(a[0] - b[0]) + Math.Abs(a[1] - b[1])).All(d => d < 0.01)) { same++; continue; }
+                            Console.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "    zone shape {0}: {1} points, {2:0.00} km2 (game: {3})", g, now.Count, Area(now) / 1e6,
+                                was == null ? "none" : was.Count + " points, " + (Area(was) / 1e6).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " km2"));
+                            Console.WriteLine("      " + string.Join(" ", now.Select(p => string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:0},{1:0})", p[0], p[1]))));
+                        }
+                        Console.WriteLine("    zone shapes as in the game: " + same);
+                    }
                     // (02.12) a changed blueprint (the fence clusters) or subworld has no Objects list like a layer
                     if (asset.RootObject.GetType().Name != "MeshVariationDatabase")
                     {
@@ -2232,6 +2368,135 @@ static class Program
                 }
             }
         }
+        return 0;
+    }
+
+    // (03.12, the streaming zones) a connection's end: the object it names, by type and instance guid, and
+    // the file it lives in when that is another ebx
+    static readonly Dictionary<Guid, EbxAsset> refAssets = new Dictionary<Guid, EbxAsset>();
+    static string RefName(object end, string here)
+    {
+        var pr = (FrostySdk.Ebx.PointerRef)end;
+        if (pr.Type == FrostySdk.IO.PointerRefType.Null) return "null";
+        if (pr.Type == FrostySdk.IO.PointerRefType.Internal) return here + ":" + Describe(pr.Internal);
+        EbxAssetEntry e = Am.GetEbxEntry(pr.External.FileGuid);
+        if (e == null) return pr.External.FileGuid + ":" + pr.External.ClassGuid;
+        EbxAsset a;
+        if (!refAssets.TryGetValue(e.Guid, out a)) { a = Am.GetEbx(e, false); refAssets[e.Guid] = a; }
+        object o = a.Objects.FirstOrDefault(x => ((dynamic)x).GetInstanceGuid().ExportedGuid == pr.External.ClassGuid);
+        return e.Name.ToLowerInvariant() + ":" + (o == null ? "? " + pr.External.ClassGuid : Describe(o));
+    }
+
+    static int Conns(string name, string filter)
+    {
+        EbxAsset asset = Am.GetEbx(Am.GetEbxEntry(name), false);
+        foreach (object o in asset.Objects)
+            foreach (string list in new[] { "EventConnections", "PropertyConnections", "LinkConnections" })
+            {
+                PropertyInfo lp = o.GetType().GetProperty(list);
+                if (lp == null) continue;
+                foreach (dynamic c in (System.Collections.IEnumerable)lp.GetValue(o))
+                {
+                    string line;
+                    if (list == "EventConnections")
+                        line = string.Format("event {0} -> {1} | {2:x8} -> {3:x8} {4}", RefName(c.Source, "here"), RefName(c.Target, "here"),
+                            (uint)(int)c.SourceEvent.Id, (uint)(int)c.TargetEvent.Id, c.TargetType);
+                    else
+                        line = string.Format("{0} {1} -> {2} | {3:x8} -> {4:x8}", list == "LinkConnections" ? "link" : "prop", RefName(c.Source, "here"), RefName(c.Target, "here"),
+                            (uint)(int)c.SourceFieldId, (uint)(int)c.TargetFieldId);
+                    if (filter == "" || line.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0) Console.WriteLine(line);
+                }
+            }
+        return 0;
+    }
+
+    // (03.12, the out-of-bounds softlock) the roads' streaming, as the game has it:
+    //   layer0_roads_streaming_schematics  117 RaceStreamZoneEntityData {SubWorldBundleHashes, NeighborZones}
+    //                                      1 RaceStreamControlEntityData {SubWorldInfos: 197 bundles, their parents}
+    //   layer1_roads_streaming             117 VolumeVectorShapeData (the zones' outlines, in no Objects list)
+    //   Levels/HP2/ROADS (SubWorldData)    the links: zone.Volumes -> its shape (field hash 0x43a9589e),
+    //                                      zone.AdjacentZones -> a zone (0x438fe3da)
+    // Field names from their Frostbite hashes (h = h * 33 ^ c from 5381).
+    public const string StreamSchematics = "levels/hp2/roads/layer0_roads_streaming_schematics";
+    public const string StreamShapes = "levels/hp2/roads/layer1_roads_streaming";
+    public const string StreamSubWorld = "Levels/HP2/ROADS";
+    public const uint FieldVolumes = 0x43a9589e, FieldAdjacentZones = 0x438fe3da;
+
+    static int Zones(string outPath)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        EbxAsset zl = Am.GetEbx(Am.GetEbxEntry(StreamSchematics), false);
+        EbxAsset sl = Am.GetEbx(Am.GetEbxEntry(StreamShapes), false);
+        EbxAsset rw = Am.GetEbx(Am.GetEbxEntry(StreamSubWorld), false);
+        Guid zFile = Am.GetEbxEntry(StreamSchematics).Guid, sFile = Am.GetEbxEntry(StreamShapes).Guid;
+        dynamic control = zl.Objects.First(o => o.GetType().Name == "RaceStreamControlEntityData");
+        var names = new Dictionary<uint, string>();
+        var parents = new Dictionary<uint, uint>();
+        var sw = new List<string>();
+        foreach (dynamic i in (System.Collections.IEnumerable)control.SubWorldInfos)
+        {
+            names[(uint)i.BundleHash] = (string)i.BundleName;
+            parents[(uint)i.BundleHash] = (uint)i.ParentBundleHash;
+        }
+        foreach (dynamic i in (System.Collections.IEnumerable)control.SubWorldInfos)
+        {
+            uint ph = (uint)i.ParentBundleHash;
+            sw.Add(string.Format(inv, "{{\"name\":\"{0}\",\"hash\":{1},\"parent\":\"{2}\",\"parentHash\":{3},\"installStage\":{4},\"heap\":\"{5}\",\"heapSize\":{6}}}",
+                ((string)i.BundleName).ToLowerInvariant(), (uint)i.BundleHash, names.ContainsKey(ph) ? names[ph].ToLowerInvariant() : "", ph, (int)i.InstallStage,
+                i.BundleHeapInfo.HeapType.ToString(), (uint)i.BundleHeapInfo.InitialSize));
+        }
+        var shapes = sl.Objects.Where(o => o.GetType().Name == "VolumeVectorShapeData").ToDictionary(o => (Guid)((dynamic)o).GetInstanceGuid().ExportedGuid, o => (dynamic)o);
+        var volumes = new Dictionary<Guid, List<Guid>>();
+        var adjacent = new Dictionary<Guid, List<Guid>>();
+        foreach (dynamic c in (System.Collections.IEnumerable)((dynamic)rw.RootObject).LinkConnections)
+        {
+            var s = (FrostySdk.Ebx.PointerRef)c.Source; var t = (FrostySdk.Ebx.PointerRef)c.Target;
+            if (s.Type != FrostySdk.IO.PointerRefType.External || s.External.FileGuid != zFile || t.Type != FrostySdk.IO.PointerRefType.External) continue;
+            uint field = (uint)(int)c.SourceFieldId;
+            var into = field == FieldVolumes ? volumes : field == FieldAdjacentZones ? adjacent : null;
+            if (into == null) continue;
+            if (!into.ContainsKey(s.External.ClassGuid)) into[s.External.ClassGuid] = new List<Guid>();
+            into[s.External.ClassGuid].Add(t.External.ClassGuid);
+        }
+        Func<Guid, string> pts = g =>
+        {
+            dynamic sh = shapes[g];
+            var p = new List<string>();
+            foreach (dynamic v in (System.Collections.IEnumerable)sh.Points) p.Add(string.Format(inv, "[{0:0.###},{1:0.###}]", (float)v.x, (float)v.z));
+            float y = 0; foreach (dynamic v in (System.Collections.IEnumerable)sh.Points) { y = (float)v.y; break; }
+            return string.Format(inv, "{{\"guid\":\"{0}\",\"y\":{1:0.###},\"height\":{2:0.###},\"closed\":{3},\"points\":[{4}]}}", g, y, (float)sh.Height,
+                ((bool)sh.IsClosed).ToString().ToLowerInvariant(), string.Join(",", p));
+        };
+        var zones = new List<string>();
+        foreach (object o in zl.Objects)
+        {
+            if (o.GetType().Name != "RaceStreamZoneEntityData") continue;
+            dynamic z = o;
+            Guid g = z.GetInstanceGuid().ExportedGuid;
+            var hashes = new List<uint>();
+            foreach (object h in (System.Collections.IEnumerable)z.SubWorldBundleHashes) hashes.Add(Convert.ToUInt32(h));
+            var nb = new List<string>();
+            foreach (object r in (System.Collections.IEnumerable)z.NeighborZones)
+            {
+                var pr = (FrostySdk.Ebx.PointerRef)r;
+                nb.Add("\"" + (pr.Type == FrostySdk.IO.PointerRefType.Internal ? ((dynamic)pr.Internal).GetInstanceGuid().ExportedGuid.ToString() : pr.External.ClassGuid.ToString()) + "\"");
+            }
+            List<Guid> vs, ad;
+            volumes.TryGetValue(g, out vs); adjacent.TryGetValue(g, out ad);
+            zones.Add(string.Format(inv, "{{\"guid\":\"{0}\",\"id\":{1},\"sublevels\":[{2}],\"hashes\":[{3}],\"neighbors\":[{4}],\"adjacent\":[{5}],\"volumes\":[{6}]}}",
+                g, (int)z.GetInstanceGuid().InternalId,
+                string.Join(",", hashes.Select(h => "\"" + (names.ContainsKey(h) ? names[h].ToLowerInvariant() : "?" + h) + "\"")),
+                string.Join(",", hashes), string.Join(",", nb),
+                string.Join(",", (ad ?? new List<Guid>()).Select(a => "\"" + a + "\"")),
+                string.Join(",", (vs ?? new List<Guid>()).Where(shapes.ContainsKey).Select(pts))));
+        }
+        using (var w = new StreamWriter(outPath))
+        {
+            w.WriteLine("{\"control\":{\"guid\":\"" + control.GetInstanceGuid().ExportedGuid + "\",\"enableOnStartup\":" + ((bool)control.EnableOnStartup).ToString().ToLowerInvariant() + ",");
+            w.WriteLine("\"subworlds\":[\n" + string.Join(",\n", sw) + "]},");
+            w.WriteLine("\"zones\":[\n" + string.Join(",\n", zones) + "]}");
+        }
+        Console.WriteLine(zones.Count + " zones, " + sw.Count + " subworlds, " + volumes.Values.Sum(v => v.Count) + " volume links, " + adjacent.Values.Sum(v => v.Count) + " adjacency links -> " + outPath);
         return 0;
     }
 
