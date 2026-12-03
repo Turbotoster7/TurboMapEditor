@@ -202,7 +202,11 @@ def _cells(mask66):
 # (03.12, grass test 0.4: the grass and stones went, but a bush grew through the road and the pit showed
 # under its edges) 8 m: the desert's tallest scattered bushes (a 3 m mesh at up to 2.5 x) stay below the
 # asphalt; and along every edge and end a lip seals the pit: the ground 2 cm under the road's surface
-BURY = 8.0
+# (03.12, grass test 0.7: a tree still through the road at 8 m, the bushes gone) three of the terrain's 42
+# scatter types are grown 4-15 x (ids 34, 37, 41: trees): 20 m keeps them under too - the pit is out of sight
+BURY = 20.0
+STEP = 8.0          # in two steps: down to 8 m over the first WALL, then to BURY over the next (one 20 m step
+                    # left 0.35 m slits under the edges, the heightfield's cells straddling them reach that deep)
 LIP = 0.02          # the lip: this far under the road's surface
 # the lip runs from 0.6 m outside a road's edge to 2.4 m inside it: 3 m, more than a heightfield cell's
 # diagonal (2.8 m) - the grid lies at any angle to a road, and a narrower lip let the ground between the
@@ -238,6 +242,44 @@ def _road_pieces(project, only=None):
         out.append({"S": at + R @ S, "E": at + R @ E, "half": (it.get("width") or 15.0) / 2,
                     "surface": (lambda t, l, R=R, at=at, S=S, c=c, right=right: at + R @ (S + t * c + l * right))})
     return out
+
+
+# (03.12, grass test 0.7: "very fine holes through the holey asphalt") the game's road texture has see-through
+# cracks: over the buried ground they show the pit. Under each part goes a second copy of it, turned 180 degrees
+# about its middle and BACKING_DROP lower: its cracks are elsewhere, so a crack in the top shows asphalt. Only
+# for flat straights - turned, a curve or a sloping part does not lie under itself (SL4 Part5 covers 97.6 % of
+# itself turned: the rest is its slanted ends, under the next part at a joint and under the raised ground at a
+# free end, whose ramp starts 0.02 m under the road)
+BACKING_DROP = 0.15     # the copy's crown is 0.1 m ("rise"): any less and the turned copy could show through
+BACKING_RISE = 0.3      # a part whose surface rises more than this has no backing
+
+
+def backing(project, log=print):
+    """Plan lines for the backing copies under the project's flat straight road parts."""
+    with open(os.path.join(DATA, "editor", "catalog.json"), encoding="utf-8") as f:
+        cat = {i["name"]: i for i in json.load(f)}
+    layer = project.get("layers", {}).get("roads", "roads")
+    lines, skipped = [], 0
+    for o in project.get("objects", []):
+        it = cat.get(o["bp"])
+        if o.get("layer") != "roads" or not it or not it.get("ends"):
+            continue
+        if it.get("kind") != "straight" or (it.get("rise") or 0) > BACKING_RISE:
+            skipped += 1
+            continue
+        if o.get("rot"):
+            right, up, fwd = (np.array(o["rot"][k:k + 3], float) for k in (0, 3, 6))
+        else:
+            a = np.radians(o.get("yaw", 0.0))
+            right, up, fwd = np.array([np.cos(a), 0, -np.sin(a)]), np.array([0.0, 1, 0]), np.array([np.sin(a), 0, np.cos(a)])
+        e = np.array(it["ends"], float)
+        mx, mz = (e[0] + e[3]) / 2, (e[2] + e[5]) / 2
+        at = np.array([o["x"], o.get("y", 0.0), o["z"]]) + 2 * (right * mx + fwd * mz) - up * BACKING_DROP
+        rot = "R:" + ",".join(f"{v:.6f}" for v in np.concatenate([-right, up, -fwd]))
+        lines.append(f"{layer}|{o['bp']}|{at[0]:.3f}|{at[1]:.3f}|{at[2]:.3f}|{rot}")
+    log(f"ground: {len(lines)} road parts backed with a turned copy {BACKING_DROP} m under them"
+        + (f"; {skipped} curves, crossings or sloping parts not (their cracks may show the pit)" if skipped else ""))
+    return lines
 
 
 def _bury(project, edits, terrain, records, where, log):
@@ -290,7 +332,8 @@ def _bury(project, edits, terrain, records, where, log):
                                     (L - s) + LIP_IN - END_LIP if p["freeE"] else np.full_like(s, 1e9))
                 inward = np.minimum(edge_in, end_in)
                 depth = np.where(inward < LIP_IN, LIP,
-                                 LIP + (BURY - LIP) * (0.5 - 0.5 * np.cos(np.pi * np.clip((inward - LIP_IN) / WALL, 0, 1))))
+                                 LIP + (STEP - LIP) * (0.5 - 0.5 * np.cos(np.pi * np.clip((inward - LIP_IN) / WALL, 0, 1)))
+                                 + (BURY - STEP) * (0.5 - 0.5 * np.cos(np.pi * np.clip((inward - LIP_IN - WALL) / WALL, 0, 1))))
                 under = (edge_in >= -LIP_OUT) & (tn >= 0) & (tn <= 1)
                 cur = want[near]
                 want[near] = np.where(under, np.maximum(cur, surf - depth), cur)
