@@ -186,11 +186,21 @@ def _cells(mask66):
     return out
 
 
-BURY = 1.7          # metres under the road's surface: the tallest grass (1.5 m) stays below the asphalt
-# the trench's sides, all under the asphalt: full depth up to 3 m inside the road's edge, none 0.5 m inside it
-# (a first try reached the edge: a 1.3 m pit beside the road)
-EDGE_IN, EDGE_OUT = 3.0, -0.5
-END_IN, END_OUT = 4.0, 3.0       # a free end: no trench in its last 4 m, the ground up to the road over 3 m before it
+# (03.12, grass test 0.4: the grass and stones went, but a bush grew through the road and the pit showed
+# under its edges) 8 m: the desert's tallest scattered bushes (a 3 m mesh at up to 2.5 x) stay below the
+# asphalt; and along every edge and end a lip seals the pit: the ground 2 cm under the road's surface
+BURY = 8.0
+LIP = 0.02          # the lip: this far under the road's surface
+# the lip runs from 0.6 m outside a road's edge to 2.4 m inside it: 3 m, more than a heightfield cell's
+# diagonal (2.8 m) - the grid lies at any angle to a road, and a narrower lip let the ground between the
+# samples dip up to 0.55 m under the edge (checked 03.12)
+LIP_IN = 2.4
+LIP_OUT = 0.6
+WALL = 2.0          # then the ground goes down to BURY over this much
+JOINT_LIP = 1.6     # at a joint between two parts the lip is this wide on each side
+END_LIP = 3.0       # and at a free end, under the road's first metres (1 m bands left 0.8 m dips, checked);
+                    # a joint's dip is under the asphalt: nothing to see there
+END_OUT = 3.0       # before a free end the ground rises to the road over 3 m
 
 
 def _road_pieces(project):
@@ -242,7 +252,10 @@ def _bury(project, edits, terrain, records, where, log):
             H = np.frombuffer(main, "<u2", 133 * 133, 0).reshape(133, 133)
             h = H.astype(float) / 32
             X, Z = np.meshgrid(tx + 2.0 * (np.arange(133) - 2), tz + 2.0 * (np.arange(133) - 2))
-            new = h.copy()
+            # every road part says what the ground under it must be; where parts overlap the shallowest wins
+            # (a lip of one is never dug away by another)
+            want = np.full(h.shape, -np.inf)
+            ramp = np.full(h.shape, -np.inf)
             for p in pieces:
                 S, E = p["S"], p["E"]
                 d = np.array([E[0] - S[0], E[2] - S[2]])
@@ -251,35 +264,31 @@ def _bury(project, edits, terrain, records, where, log):
                 rt = np.array([d[1], -d[0]])
                 t = ((X - S[0]) * d[0] + (Z - S[2]) * d[1]) / L          # 0..1 along the part
                 lat = (X - S[0]) * rt[0] + (Z - S[2]) * rt[1]             # metres right of its axis
-                near = (t > -(END_OUT + 1) / L) & (t < 1 + (END_OUT + 1) / L) & (np.abs(lat) < p["half"] + EDGE_OUT + 1)
+                near = (t > -(END_OUT + 1) / L) & (t < 1 + (END_OUT + 1) / L) & (np.abs(lat) < p["half"] + LIP_OUT + 1)
                 if not near.any():
                     continue
-                tt, ll = np.clip(t[near], 0, 1), lat[near]
-                surf = np.array([p["surface"](a, b)[1] for a, b in zip(tt, np.clip(ll, -p["half"], p["half"]))])
-                # depth across: full inside, to none just past the edge
-                across = np.clip((p["half"] + EDGE_OUT - np.abs(ll)) / (EDGE_IN + EDGE_OUT), 0, 1)
-                # depth along: none in the last END_IN m of a free end
-                s = t[near] * L
-                along = np.ones_like(s)
-                if p["freeS"]:
-                    along = np.minimum(along, np.clip(s / END_IN, 0, 1))
-                if p["freeE"]:
-                    along = np.minimum(along, np.clip((L - s) / END_IN, 0, 1))
-                target = surf - BURY * across * along
-                cur = new[near]
-                # under the road: never above its surface less 5 cm; in the trench: down to the target
-                inside = (np.abs(ll) <= p["half"]) & (t[near] >= 0) & (t[near] <= 1)
-                cur = np.where(inside, np.minimum(cur, surf - 0.05), cur)
-                cur = np.where(across * along > 0, np.minimum(cur, target), cur)
+                tn, ll = t[near], lat[near]
+                surf = np.array([p["surface"](a, b)[1] for a, b in zip(np.clip(tn, 0, 1), np.clip(ll, -p["half"], p["half"]))])
+                s = tn * L
+                # how far in from the nearest edge or end: lips at the edges, at free ends and (narrower) at joints
+                edge_in = p["half"] - np.abs(ll)
+                end_in = np.minimum(s + LIP_IN - (END_LIP if p["freeS"] else JOINT_LIP),
+                                    (L - s) + LIP_IN - (END_LIP if p["freeE"] else JOINT_LIP))
+                inward = np.minimum(edge_in, end_in)
+                depth = np.where(inward < LIP_IN, LIP,
+                                 LIP + (BURY - LIP) * (0.5 - 0.5 * np.cos(np.pi * np.clip((inward - LIP_IN) / WALL, 0, 1))))
+                under = (edge_in >= -LIP_OUT) & (tn >= 0) & (tn <= 1)
+                cur = want[near]
+                want[near] = np.where(under, np.maximum(cur, surf - depth), cur)
                 # a free end's way on: the ground rises to the road over END_OUT m before it
-                for free_end, outside in ((p["freeS"], t[near] < 0), (p["freeE"], t[near] > 1)):
+                for free_end, outside in ((p["freeS"], tn < 0), (p["freeE"], tn > 1)):
                     if not free_end:
                         continue
-                    dist = np.where(t[near] < 0, -t[near] * L, (t[near] - 1) * L)
-                    ramp = outside & (np.abs(ll) <= p["half"]) & (dist <= END_OUT)
-                    up = surf - 0.05 - 0.04 * dist                  # 4 cm a metre down from the road's edge
-                    cur = np.where(ramp, np.maximum(cur, up), cur)
-                new[near] = cur
+                    dist = np.where(tn < 0, -tn * L, (tn - 1) * L)
+                    on = outside & (np.abs(ll) <= p["half"] + LIP_OUT) & (dist <= END_OUT)
+                    r = ramp[near]
+                    ramp[near] = np.where(on, np.maximum(r, surf - LIP - 0.04 * dist), r)
+            new = np.where(np.isfinite(want), want, np.maximum(h, ramp))
             if np.any(np.abs(new - h) > 0.01):                     # only a tile that changes goes into the mod
                 H[...] = np.clip(np.round(new * 32), 1, 65535).astype("<u2")
                 edits[records[i][1]] = main
