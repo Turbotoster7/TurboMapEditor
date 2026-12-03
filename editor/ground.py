@@ -143,16 +143,17 @@ def clear(project, outdir, log=print, margin=1):
                 f"({0 if P is None else P.shape[0]} + {0 if Q is None else Q.shape[0]} planes)")
     for x, z, r, h in project.get("testMound", []):
         _mound(edits, terrain, records, where, x, z, r, h, log)
-    _bury(project, edits, terrain, records, where, log)
+    if project.get("bury", True):
+        _bury(project, edits, terrain, records, where, log)
     lines = []
-    # (03.12) the layer-mask chunks are in no bundle Frosty knows, so their change was never applied (grass
-    # test 0.1): RoadTool puts such a chunk into the project's sublevel bundle, where its main chunk is
-    bundle = "win32/levels/hp2/" + project.get("area", "r18_sl4")
+    # (03.12) the layer-mask chunks are in no bundle Frosty knows; the game finds them in its global
+    # Data/Win32/Chunks0.toc - RoadTool marks such a chunk a toc chunk ("toc"), so the mod manager writes it
+    # there (a main chunk is in its sublevel's bundle and left as it is)
     for gid, data in edits.items():
         out = os.path.join(outdir, f"{gid}.bin")
         with open(out, "wb") as f:
             f.write(data)
-        lines.append(f"chunkfile|{gid}|{out}|{bundle}")
+        lines.append(f"chunkfile|{gid}|{out}|toc")
     for tx, tz, why in skipped:
         log(f"ground: tile ({tx:.0f}, {tz:.0f}) left: {why}")
     return lines
