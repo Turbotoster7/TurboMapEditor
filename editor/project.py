@@ -11,7 +11,9 @@ The project, as the editor saves it:
     objects [{bp, x, y, z, yaw, rot?, layer}]   rot: 9 numbers (right, up, forward) for a tilted object
     open {walls: [area], oob: [area], streaming: bool, drivable: bool}
     extra [plan lines]              passed through as they are (physmove, remove ... from older plans)
-    clearGrass                      the ground under the road parts repainted: no grass (editor/ground.py)
+    clearGrass                      the ground under the road parts buried: no grass (editor/ground.py), and
+                                    under each flat straight a turned copy of it, so the asphalt's cracks
+                                    show asphalt, not the pit
 """
 import json
 import os
@@ -126,6 +128,8 @@ def build(project, log=print):
         try:
             import ground  # pyright: ignore[reportMissingImports]
             lines += ground.clear(project, os.path.join(MODS, "ground", base), log)
+            if project.get("bury", True):
+                lines += ground.backing(project, log)
         except ImportError as e:
             log(f"ground: not cleared ({e}: numpy is needed)")
     with open(plan, "w", encoding="utf-8") as f:
