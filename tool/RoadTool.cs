@@ -1756,22 +1756,16 @@ static class Program
                 Guid id = new Guid(f[1]);
                 if (Am.GetChunkEntry(id) == null) { Console.WriteLine("SKIP (no such chunk): " + line); continue; }
                 Am.ModifyChunk(id, data);
-                // (03.12, grass test 0.1: a chunk Frosty knows in no bundle - the terrain's layer masks - was
-                // not applied) such a chunk is put in the sublevel's bundle (the 4th field), as the brought
-                // meshes' lod0 chunks are
+                // (03.12) a chunk Frosty knows in no bundle and in no table - the terrain's layer masks - is in the
+                // game's global Data/Win32/Chunks0.toc all the same (found by its id there): marked a toc chunk, the
+                // mod manager writes it into the patched chunks0.toc where the game looks for it. (Grass tests
+                // 0.1-0.3 put it in nothing, then in R18_SL4's bundle: the grass stayed.) "toc" in the 4th field
                 ChunkAssetEntry ce = Am.GetChunkEntry(id);
                 string into = "";
-                if (f.Length > 3 && f[3] != "" && ce.Bundles.Count == 0 && !ce.IsTocChunk)
+                if (f.Length > 3 && f[3] == "toc" && ce.Bundles.Count == 0 && !ce.IsTocChunk)
                 {
-                    BundleEntry be = Am.EnumerateBundles().FirstOrDefault(b => b.Name.Equals(f[3], StringComparison.OrdinalIgnoreCase));
-                    if (be == null) Console.WriteLine("  ! no bundle " + f[3]);
-                    else
-                    {
-                        int bid = Am.GetBundleId(be);
-                        // AddToBundle declines a chunk the catalog knows no size of: the list is written directly
-                        if (!ce.AddToBundle(bid) && !ce.AddedBundles.Contains(bid)) ce.AddedBundles.Add(bid);
-                        into = ", put in " + be.Name + " (bundle " + bid + ", added " + string.Join(",", ce.AddedBundles) + ", modified " + ce.IsModified + ")";
-                    }
+                    ce.IsTocChunk = true;
+                    into = ", marked a toc chunk";
                 }
                 Console.WriteLine("  ~ chunk " + f[1] + " <- " + Path.GetFileName(f[2]) + " (" + data.Length + " B" + into + ")");
                 continue;
