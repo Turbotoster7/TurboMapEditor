@@ -15,6 +15,23 @@ your Frosty install is changed: the editor writes mods, Frosty Mod Manager appli
 
 ## Using it
 
+### Live Redview preview
+
+Put the [Redview Workshop](https://github.com/49Ssr/redview-workshop) checkout
+next to TurboMapEditor and use its `MapSim` branch. If it lives elsewhere, set
+`TURBOMAP_REDVIEW` to that folder before starting the editor.
+
+Click **3D preview** and open a locally exported county `.redview` file in
+the pane. Move an object on the 2D map or change its position in the inspector.
+The 3D pane follows the project in memory, including undo and redo. Use
+**Focus selection** to bring the camera to the selected object. Saving and
+building still work from the editor's original controls.
+
+The preview draws the stock map and the project objects whose blueprint names
+match meshes in the export. The count shows how many matched. Removing stock
+objects, collision changes and generated terrain are outside the live preview.
+The preview stays inside the local editor. Keep the map file on your machine.
+
 - **Objects**: the catalog - the game's 375 buildings (326 of them tested in game: 325 work,
   `docs/showroom-results.md`), R18's 61 road parts (straights, curves, intersections, drawn as their own
   mesh), trees and props. Pick one, click on the map to put it down (again and again), `Q`/`E` turn it, `Esc` stops.

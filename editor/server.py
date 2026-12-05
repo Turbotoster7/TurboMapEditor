@@ -25,6 +25,14 @@ WEB = os.path.join(HERE, "web")
 PROJECTS = os.path.join(ROOT, "projects")
 EDITOR_DATA = os.path.join(ROOT, "data", "editor")
 GAME = os.path.join(ROOT, "data", "game")
+REDVIEW = os.getenv("TURBOMAP_REDVIEW") or os.path.join(os.path.dirname(ROOT), "redview-workshop")
+REDVIEW_FILES = {
+    "world.html": "text/html; charset=utf-8",
+    "workshop.css": "text/css; charset=utf-8",
+    "world-daylight.js": "text/javascript; charset=utf-8",
+    "world-scenery.js": "text/javascript; charset=utf-8",
+    "world-map.js": "text/javascript; charset=utf-8",
+}
 TERRAIN_2M = os.path.join(GAME, "terrain_2m.u16")       # scripts/terrain.py: 8192 x 8192 u16, metres x 32
 
 
@@ -121,6 +129,11 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if path in ("/", "/index.html"):
                 return self.send_file(os.path.join(WEB, "index.html"), "text/html; charset=utf-8")
+            if path.startswith("/redview/"):
+                name = path[len("/redview/"):]
+                if name not in REDVIEW_FILES:
+                    return self.send_error(404)
+                return self.send_file(os.path.join(REDVIEW, name), REDVIEW_FILES[name])
             if path.startswith("/web/"):
                 # the page's files, fonts/ and img/ included - never a path that leaves the folder
                 root = os.path.realpath(WEB)
@@ -159,7 +172,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_file(os.path.join(GAME, "relief.png"), "image/png")
             if path == "/api/status":
                 return self.send_json({"tool": os.path.exists(P.TOOL), "toolPath": P.TOOL, "downloads": P.DOWNLOADS,
-                                       "terrain": os.path.exists(TERRAIN_2M)})
+                                       "terrain": os.path.exists(TERRAIN_2M),
+                                       "redview": all(os.path.isfile(os.path.join(REDVIEW, name)) for name in REDVIEW_FILES)})
             self.send_error(404)
         except FileNotFoundError:
             self.send_json({"error": "not found"}, 404)

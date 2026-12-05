@@ -244,6 +244,7 @@ function render() {
     ctx.fillStyle = "rgba(103,210,226,.08)"; ctx.fillRect(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0);
   }
   if (S.layers.labels) drawLabels();
+  updatePreview();
   drawScale();
   hud();
 }
@@ -930,6 +931,64 @@ $("bDup").onclick = duplicateSel;
 $("bDel").onclick = deleteSel;
 
 // top bar
+const previewFrame = $("previewFrame");
+const previewPane = $("previewPane");
+const previewState = $("previewState");
+let previewReady = false;
+let previewMapOpen = false;
+let previewSnapshot = "";
+let previewTimer;
+
+function updatePreview() {
+  if (previewPane.hidden || !previewReady) return;
+  $("previewFocus").disabled = !previewMapOpen || S.sel.size !== 1;
+  const objects = (S.project?.objects || []).map((o) => {
+    const { r, u, f } = basis(o);
+    return [o.bp, ...r, ...u, ...f, o.x, o.y, o.z];
+  });
+  const snapshot = JSON.stringify({ project: S.projectId, objects });
+  if (snapshot === previewSnapshot) return;
+  previewSnapshot = snapshot;
+  previewFrame.contentWindow.postMessage({ type: "mapsim-project", project: S.projectId, objects }, location.origin);
+}
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.source !== previewFrame.contentWindow) return;
+  if (e.data?.type === "mapsim-ready") {
+    clearTimeout(previewTimer);
+    previewReady = true;
+    previewMapOpen = false;
+    previewSnapshot = "";
+    previewState.textContent = "Open a .redview map below.";
+    updatePreview();
+  } else if (e.data?.type === "mapsim-count" && Number.isInteger(e.data.matched) && Number.isInteger(e.data.total)) {
+    previewMapOpen = true;
+    $("previewFocus").disabled = S.sel.size !== 1;
+    const label = e.data.matched === e.data.total
+      ? `${e.data.matched} project object${e.data.matched === 1 ? "" : "s"} previewed`
+      : `${e.data.matched} of ${e.data.total} project objects have meshes in this map`;
+    if (previewState.textContent !== label) previewState.textContent = label;
+  }
+});
+$("previewFocus").onclick = () => {
+  const [object] = selected();
+  if (object) previewFrame.contentWindow.postMessage({ type: "mapsim-focus", position: [object.x, object.y, object.z] }, location.origin);
+};
+$("btnPreview").onclick = () => {
+  if (!S.tool.redview) {
+    toast("Use the MapSim Redview Workshop checkout next to TurboMapEditor, then restart the editor.", true);
+    return;
+  }
+  previewPane.hidden = !previewPane.hidden;
+  previewPane.parentElement.classList.toggle("preview-open", !previewPane.hidden);
+  $("btnPreview").setAttribute("aria-expanded", String(!previewPane.hidden));
+  if (!previewPane.hidden && !previewFrame.hasAttribute("src")) {
+    previewFrame.src = "/redview/world.html#mapsim=1&budget=256";
+    previewTimer = setTimeout(() => {
+      previewState.textContent = "Redview did not connect. Check that its MapSim branch is selected and reload the editor.";
+    }, 5000);
+  }
+  updatePreview();
+};
 $("btnSave").onclick = () => save();
 $("btnUndo").onclick = undo;
 $("btnRedo").onclick = redo;
