@@ -22,6 +22,7 @@ const S = {
   space: false,
   undo: [],
   redo: [],
+  historyRevision: 0,
   dirty: false,
   layers: { relief: true, ai: true, roads: true, objects: true, walls: true, oob: true, grid: false, labels: true },
   tool: { ok: false },
@@ -534,9 +535,17 @@ function pushUndo() {
   S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open }));
   if (S.undo.length > 150) S.undo.shift();
   S.redo = [];
+  S.historyRevision++;
   setDirty(true);
 }
-function restore(snap) { const s = JSON.parse(snap); S.project.objects = s.objects; S.project.open = s.open; S.sel.clear(); refreshAll(); }
+function restore(snap) {
+  const s = JSON.parse(snap);
+  S.project.objects = s.objects;
+  S.project.open = s.open;
+  S.historyRevision++;
+  S.sel.clear();
+  refreshAll();
+}
 function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.undo.pop()); setDirty(true); }
 function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.redo.pop()); setDirty(true); }
 function setDirty(d) { S.dirty = d; $("dirty").hidden = !d; }
@@ -638,48 +647,88 @@ function duplicateSel() {
   for (const o of objs) { const c = JSON.parse(JSON.stringify(o)); c.x = r3(c.x + 8); c.z = r3(c.z - 8); S.project.objects.push(c); }
   S.sel = new Set(objs.map((o, k) => start + k)); refreshAll();
 }
-function groundSel() { const objs = selected(); if (objs.length) { pushUndo(); fitObjects(objs, false); } }
+function groundSel() {
+  const objects = selected();
+  if (objects.length) return fitObjects(objects, false);
+}
+const pendingTerrainFit = new WeakMap();
 // Fit the road's start at the configured lift. Use its ends and sides for pitch
 // and roll, with its built-in slope and bank subtracted. Fit buildings to the
 // lowest sampled ground under them.
 async function fitObjects(objs, quiet) {
+  const project = S.project, revision = S.historyRevision, liftAtRequest = lift();
+  const request = Symbol();
   const pts = [], jobs = [];
   for (const o of objs) {
     const it = S.byName.get(o.bp) || {}, flat = { bp: o.bp, x: o.x, z: o.z, yaw: o.yaw || 0 }, P = footprint(flat), [cx, cz] = center(P);
+    const job = { o, before: JSON.stringify(o), at: pts.length };
+    pendingTerrainFit.set(o, request);
     if (o.layer === "roads") {
       // its start stays where it is; its end and its sides tell the pitch and the roll
       const { s, e } = localEnds(it), ws = worldOf(o, s), we = worldOf(o, e);
       const dx = we[0] - ws[0], dz = we[2] - ws[2], hl = Math.hypot(dx, dz) || 1, rt = [dz / hl, -dx / hl];
       const mx = (ws[0] + we[0]) / 2, mz = (ws[2] + we[2]) / 2, Wd = (it.width || 15) * 0.4;
-      jobs.push({ o, it, road: true, at: pts.length, ws, hl, Wd });
+      jobs.push({ ...job, it, road: true, ws, hl, Wd });
       pts.push([ws[0], ws[2]], [we[0], we[2]], [mx - rt[0] * Wd, mz - rt[1] * Wd], [mx + rt[0] * Wd, mz + rt[1] * Wd]);
     } else {
-      jobs.push({ o, it, road: false, at: pts.length, n: P.length + 1 });
+      jobs.push({ ...job, road: false, n: P.length + 1 });
       pts.push([cx, cz], ...P);
     }
   }
   let h;
-  try { h = (await getJSON("/api/heights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pts) })).h; }
-  catch (e) { toast(`Could not fit to terrain. ${e.message}`, true); return; }
-  let missed = 0;
-  for (const j of jobs) {
+  try {
+    h = (await getJSON("/api/heights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pts) })).h;
+    if (!Array.isArray(h)) throw new Error("The editor returned no terrain samples.");
+  }
+  catch (e) {
+    if (project === S.project && jobs.some(job => pendingTerrainFit.get(job.o) === request)) {
+      toast(`Could not fit to terrain. ${e.message}`, true);
+    }
+    return;
+  }
+  if (project !== S.project) return;
+  const active = jobs.filter(job => pendingTerrainFit.get(job.o) === request);
+  if (!active.length) return;
+  const current = new Set(project.objects), updates = new Map();
+  let missed = 0, changed = 0;
+  for (const j of active) {
     const o = j.o, it = j.it;
+    if (!current.has(o) || JSON.stringify(o) !== j.before) {
+      changed++;
+      continue;
+    }
+    const fitted = { ...o };
     if (j.road) {
       const [h1, h2, sl, sr] = h.slice(j.at, j.at + 4);
-      if ([h1, h2, sl, sr].some((v) => v == null)) { missed++; continue; }
+      if (![h1, h2, sl, sr].every(Number.isFinite)) { missed++; continue; }
       const pitch = Math.atan2(h2 - h1, j.hl) / D2R - (it.slope || 0), roll = Math.atan2(sr - sl, 2 * j.Wd) / D2R - (it.bank || 0);
-      setPose(o, o.yaw || 0, Math.abs(pitch) < 0.02 ? 0 : pitch, Math.abs(roll) < 0.02 ? 0 : roll);
-      // its start back on its point, lift() over the terrain: the next part starts at the same height
-      const w = worldOf({ bp: o.bp, rot: o.rot, yaw: o.yaw, x: 0, y: 0, z: 0 }, localEnds(it).s);
-      o.x = r3(j.ws[0] - w[0]); o.z = r3(j.ws[2] - w[2]); o.y = r3(h1 + lift() - w[1]);
+      setPose(fitted, o.yaw || 0, Math.abs(pitch) < 0.02 ? 0 : pitch, Math.abs(roll) < 0.02 ? 0 : roll);
+      // Keep the start anchored so the next piece can still join at the same point.
+      const w = worldOf({ ...fitted, x: 0, y: 0, z: 0 }, localEnds(it).s);
+      fitted.x = r3(j.ws[0] - w[0]); fitted.z = r3(j.ws[2] - w[2]); fitted.y = r3(h1 + liftAtRequest - w[1]);
     } else {
-      const v = h.slice(j.at, j.at + j.n).filter((x) => x != null);
+      const v = h.slice(j.at, j.at + j.n).filter(Number.isFinite);
       if (!v.length) { missed++; continue; }
-      o.y = r3(Math.min(...v) - 0.1);
+      fitted.y = r3(Math.min(...v) - 0.1);
     }
+    if (JSON.stringify(fitted) !== j.before) updates.set(o, fitted);
   }
-  refreshAll();
-  if (!quiet) toast(missed ? `Fitted to the terrain; ${missed} had no terrain under them` : "Fitted to the terrain");
+  if (updates.size) {
+    // Only an uninterrupted auto-fit belongs to the original placement action.
+    if (!quiet || revision !== S.historyRevision || !S.dirty) pushUndo();
+    project.objects = project.objects.map(o => updates.get(o) ?? o);
+    refreshAll();
+  }
+  if (quiet) return;
+  if (missed || changed) {
+    const details = [];
+    if (updates.size) details.push(`Fitted ${updates.size} of ${active.length} objects.`);
+    if (missed) details.push(`No terrain heights for ${missed}.`);
+    if (changed) details.push(`Skipped ${changed} changed placements.`);
+    toast(details.join(" "), !updates.size);
+  } else {
+    toast(updates.size ? "Fitted to the terrain" : "Already fitted to the terrain");
+  }
 }
 function hit(wx, wz) {
   const objs = S.project.objects;
