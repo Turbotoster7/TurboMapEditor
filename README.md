@@ -13,6 +13,15 @@ Once, before the first build: `powershell -File tool\build.ps1`. It copies the F
 `%LOCALAPPDATA%\TurboMapEditor\frosty` and compiles `RoadTool.exe` there. Nothing of the game or of
 your Frosty install is changed: the editor writes mods, Frosty Mod Manager applies them.
 
+For a different Steam library or a separate offline copy, set
+`TME_GAME_DIRECTORY` to the folder containing `NFS14.exe` before starting the
+editor. The same setting works for RoadTool commands. For example, in PowerShell:
+
+```powershell
+$env:TME_GAME_DIRECTORY = 'D:\Games\Need for Speed(TM) Rivals'
+python -I editor/server.py
+```
+
 ## Using it
 
 ### Live Redview preview

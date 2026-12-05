@@ -20,7 +20,7 @@ class ConsoleLog : ILogger
 
 static class Program
 {
-    const string Game = @"C:\Program Files (x86)\Steam\steamapps\common\Need for Speed(TM) Rivals\";
+    const string DefaultGameDirectory = @"C:\Program Files (x86)\Steam\steamapps\common\Need for Speed(TM) Rivals\";
     public static FileSystem Fs;
     public static ResourceManager Rm;
     public static AssetManager Am;
@@ -45,12 +45,18 @@ static class Program
 
     static int Run(string[] args)
     {
+        string configuredDirectory = Environment.GetEnvironmentVariable("TME_GAME_DIRECTORY");
+        string gameDirectory = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDirectory)
+            ? DefaultGameDirectory : configuredDirectory);
+        if (!File.Exists(Path.Combine(gameDirectory, "NFS14.exe")))
+            throw new DirectoryNotFoundException("Rivals was not found at " + gameDirectory
+                + ". Set TME_GAME_DIRECTORY to the folder containing NFS14.exe.");
         var log = new ConsoleLog();
         var t0 = DateTime.Now;
         ProfilesLibrary.Initialize(new List<Profile>());   // the built-in profiles (Profiles.bin)
         if (!ProfilesLibrary.Initialize("NFS14")) { Console.WriteLine("no NFS14 profile"); return 1; }
         Console.WriteLine("profile " + ProfilesLibrary.ProfileName + " cache " + ProfilesLibrary.CacheName + " data v" + ProfilesLibrary.DataVersion);
-        Fs = new FileSystem(Game);
+        Fs = new FileSystem(gameDirectory);
         foreach (FileSystemSource src in ProfilesLibrary.Sources) Fs.AddSource(src.Path, src.SubDirs);
         Fs.Initialize(null);
         Rm = new ResourceManager(Fs);
