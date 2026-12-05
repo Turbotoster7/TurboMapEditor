@@ -12,13 +12,12 @@
   <div class="brand"><img src="/web/img/logo-96.png" alt=""><b>Turbo<span>Map</span>Editor</b></div>
   <div class="proj">
     <select id="projectSelect" title="Project"></select>
-    <input id="projName" class="name" spellcheck="false" title="The mod's title in Frosty">
     <label class="ver" title="The next build's version: Frosty applies a mod again only under a new name or version">v<input id="projVersion" spellcheck="false"></label>
   </div>
   <div class="actions">
     <span id="dirty" class="dirty" hidden>unsaved</span>
-    <button id="btnUndo" class="ghost" title="Undo (Ctrl+Z)">↶</button>
-    <button id="btnRedo" class="ghost" title="Redo (Ctrl+Y)">↷</button>
+    <button id="btnUndo" class="ghost" aria-label="Undo" title="Undo (Ctrl+Z)">↶</button>
+    <button id="btnRedo" class="ghost" aria-label="Redo" title="Redo (Ctrl+Y)">↷</button>
     <button id="btnSave" title="Save the project (Ctrl+S)">Save</button>
     <button id="btnPreview" aria-controls="previewPane" aria-expanded="false">3D preview</button>
     <button id="btnBuild" class="primary" title="Save and build the .fbmod">Build mod</button>
@@ -35,7 +34,7 @@
     </nav>
 
     <section id="tab-catalog" class="tab on">
-      <input id="catSearch" class="search" placeholder="Search: villa, house, curve, intersection, R09…" spellcheck="false">
+      <input id="catSearch" class="search" type="search" aria-label="Search objects" placeholder="Search objects…" spellcheck="false">
       <div class="chips" id="catChips">
         <button data-g="building" class="on">Buildings</button>
         <button data-g="road">Roads</button>
@@ -44,7 +43,7 @@
       </div>
       <label class="check"><input type="checkbox" id="catFarview"><span>show far-view buildings (DZ2/DZ3: they vanish up close)</span></label>
       <div id="catList" class="list"></div>
-      <p class="hint">Pick an object, then click on the map to put it down (as many times as you like). <kbd>Esc</kbd> stops.</p>
+      <p class="hint">Pick an object and click the map to place it. <kbd>Esc</kbd> stops placing.</p>
     </section>
 
     <section id="tab-areas" class="tab">
@@ -79,6 +78,7 @@
         <h3>Shortcuts</h3>
         <ul class="keys">
           <li><kbd>LMB</kbd> select, drag to move; on empty ground, a box select</li>
+          <li><kbd>G</kbd> grab, <kbd>X</kbd>/<kbd>Y</kbd>/<kbd>Z</kbd> lock an axis. Click or press <kbd>Enter</kbd> to place, <kbd>Esc</kbd> to cancel.</li>
           <li><kbd>RMB</kbd> or <kbd>Space</kbd> + drag to pan, wheel to zoom</li>
           <li><kbd>Q</kbd> <kbd>E</kbd> turn, <kbd>Shift</kbd> + wheel turns by 1°</li>
           <li><kbd>←↑→↓</kbd> move 1 m (<kbd>Shift</kbd> 10 m)</li>
@@ -105,6 +105,8 @@
     </section>
   </aside>
 
+  <div id="splitLeft" class="splitter" role="separator" tabindex="0" aria-label="Resize the object panel" title="Drag to resize. Double-click to reset."></div>
+
   <div class="viewports">
   <div class="mapwrap">
     <canvas id="map"></canvas>
@@ -120,12 +122,13 @@
       <button id="toolCurve" title="Draw a curve: click the bend, then the end (C)">Curve</button>
     </div>
     <div class="zoombox">
-      <button id="zoomIn" title="Zoom in">+</button>
-      <button id="zoomOut" title="Zoom out">−</button>
-      <button id="zoomFit" title="Show the whole project">⌂</button>
+      <button id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button>
+      <button id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button>
+      <button id="zoomFit" aria-label="Fit project" title="Show the whole project">⌂</button>
     </div>
     <div id="toast" class="toast" hidden></div>
   </div>
+  <div id="splitPreview" class="splitter" role="separator" tabindex="0" aria-label="Resize the map and 3D preview" title="Drag to resize. Double-click to reset." hidden></div>
   <section id="previewPane" class="preview" aria-label="Redview live preview" hidden>
     <div class="preview-bar">
       <span id="previewState" role="status">Opening Redview…</span>
@@ -135,10 +138,12 @@
   </section>
   </div>
 
+  <div id="splitRight" class="splitter" role="separator" tabindex="0" aria-label="Resize the inspector" title="Drag to resize. Double-click to reset."></div>
+
   <aside class="right">
     <section class="group" id="inspector">
       <h3>Selection</h3>
-      <div id="inspEmpty" class="muted">Nothing selected. Click an object on the map, or pick one from the catalog.</div>
+      <div id="inspEmpty" class="muted">Click an object on the map to edit it.</div>
       <div id="inspOne" hidden>
         <div class="objname" id="inspName"></div>
         <div class="objpath" id="inspPath"></div>
@@ -173,17 +178,23 @@
       </div>
     </section>
 
-    <section class="group">
-      <h3>Project</h3>
-      <div class="stats" id="stats"></div>
-    </section>
+    <details class="side-details">
+      <summary>Project details</summary>
+      <div class="group">
+        <label class="field">Mod name<input id="projName" spellcheck="false"></label>
+        <div class="stats" id="stats"></div>
+      </div>
+    </details>
 
-    <section class="group grow">
-      <h3>Build <span id="buildState" class="chip"></span></h3>
-      <pre id="buildLog" class="log"></pre>
-    </section>
+    <details class="side-details" id="buildDetails">
+      <summary>Build log <span id="buildState" class="chip"></span></summary>
+      <div class="group">
+        <pre id="buildLog" class="log"></pre>
+      </div>
+    </details>
   </aside>
 </main>
+<script src="/web/workspace.js"></script>
 <script src="/web/app.js"></script>
 </body>
 </html>

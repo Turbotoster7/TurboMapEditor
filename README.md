@@ -1,8 +1,7 @@
 # TurboMapEditor
 
-A map editor for TurboRivals (Need for Speed Rivals): a top view of Redview County where you place
-buildings and road pieces, open areas (invisible walls, out-of-bounds rules, the streaming softlock),
-and build the Frosty mod (`.fbmod`) in one click.
+A map editor for TurboRivals (Need for Speed Rivals). Place buildings and road pieces on the 2D map,
+check your edits in the live 3D preview, and build a Frosty mod (`.fbmod`).
 
 ## Start
 
@@ -26,20 +25,30 @@ python -I editor/server.py
 
 ### Live Redview preview
 
-Put the [Redview Workshop](https://github.com/49Ssr/redview-workshop) checkout
-next to TurboMapEditor and use its `MapSim` branch. If it lives elsewhere, set
-`TURBOMAP_REDVIEW` to that folder before starting the editor.
+Save a county export as `data/game/preview.redview` and start the editor.
+The preview opens with the project and streams the export from disk as you
+move around. The export stays out of Git. You can set `TME_PREVIEW_MAP` to
+use a file in another folder, or use **Open map file** in the 3D pane.
+If you already have a streamed export folder, package it with
+`node editor/web/redview/tools/pack-map-file.mjs <export-folder> data/game/preview.redview`.
 
-Click **3D preview** and open a locally exported county `.redview` file in
-the pane. Move an object on the 2D map or change its position in the inspector.
-The 3D pane follows the project in memory, including undo and redo. Objects you
-select on the 2D map are highlighted in 3D. Use **Focus selection** to bring the
-camera to a single selected object. Save or build from the editor as usual.
+Drag the narrow dividers to give a pane more space. Double-click a divider
+to reset it. The editor remembers the layout in that browser.
 
-The preview draws the stock map and the project objects whose blueprint names
-match meshes in the export. The count shows how many matched. Removing stock
-objects, collision changes and generated terrain are outside the live preview.
-The preview stays inside the local editor. Keep the map file on your machine.
+Click or drag a project object in either view. Shift-click adds or removes
+objects from the selection. Press **G** to move the selection with the mouse.
+**X** and **Z** constrain movement across the map. **Y** uses vertical mouse
+movement to change height, since Rivals uses Y up. Click or press **Enter**
+to place it. **Esc** or right-click cancels. **Ctrl+Z** undoes the whole move.
+In 3D, middle-drag orbits and right-drag pans. **Focus selection** brings the
+3D camera to the selected object.
+
+The preview count shows how many project placements have a mesh in the export.
+Picking in 3D uses the bounds of those placements. Where objects overlap, use
+another camera angle or pick on the 2D map.
+Removing stock objects, collision changes and generated terrain are outside
+the live preview. The preview is based on
+[Redview Workshop](editor/web/redview/NOTICE.md) and runs entirely on this PC.
 
 - **Objects**: the catalog - the game's 375 buildings (326 of them tested in game: 325 work,
   `docs/showroom-results.md`), R18's 61 road parts (straights, curves, intersections, drawn as their own

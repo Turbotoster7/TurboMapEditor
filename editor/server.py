@@ -20,12 +20,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import project as P  # noqa: E402  # pyright: ignore[reportMissingImports]
+import preview_map  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 WEB = os.path.join(HERE, "web")
 PROJECTS = os.path.join(ROOT, "projects")
 EDITOR_DATA = os.path.join(ROOT, "data", "editor")
 GAME = os.path.join(ROOT, "data", "game")
-REDVIEW = os.getenv("TURBOMAP_REDVIEW") or os.path.join(os.path.dirname(ROOT), "redview-workshop")
+REDVIEW = os.path.join(WEB, "redview")
+PREVIEW_MAP = os.path.abspath(os.getenv("TME_PREVIEW_MAP") or os.path.join(GAME, "preview.redview"))
 REDVIEW_FILES = {
     "world.html": "text/html; charset=utf-8",
     "workshop.css": "text/css; charset=utf-8",
@@ -118,6 +120,34 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_preview_entry(self, name):
+        if not preview_map.ENTRY.fullmatch(name):
+            return self.send_error(404)
+        try:
+            with open(PREVIEW_MAP, "rb") as package:
+                info = os.fstat(package.fileno())
+                files = preview_map.index(PREVIEW_MAP, info.st_size, info.st_mtime_ns)
+                if name not in files:
+                    return self.send_error(404)
+                offset, length = files[name]
+                package.seek(offset)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png" if name.endswith(".png") else "application/octet-stream")
+                self.send_header("Content-Length", str(length))
+                self.send_header("Cache-Control", "private, no-cache")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.end_headers()
+                while length:
+                    chunk = package.read(min(length, 65536))
+                    if not chunk:
+                        self.close_connection = True
+                        break
+                    self.wfile.write(chunk)
+                    length -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            # The viewer can cancel a tile request when the camera moves away.
+            pass
+
     def body_json(self):
         n = int(self.headers.get("Content-Length") or 0)
         if n > 20 * 1024 * 1024:
@@ -129,6 +159,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if path in ("/", "/index.html"):
                 return self.send_file(os.path.join(WEB, "index.html"), "text/html; charset=utf-8")
+            if path.startswith("/redview/data/"):
+                return self.send_preview_entry(path[len("/redview/data/"):])
             if path.startswith("/redview/"):
                 name = path[len("/redview/"):]
                 if name not in REDVIEW_FILES:
@@ -173,12 +205,12 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/status":
                 return self.send_json({"tool": os.path.exists(P.TOOL), "toolPath": P.TOOL, "downloads": P.DOWNLOADS,
                                        "terrain": os.path.exists(TERRAIN_2M),
-                                       "redview": all(os.path.isfile(os.path.join(REDVIEW, name)) for name in REDVIEW_FILES)})
+                                       "previewMap": os.path.isfile(PREVIEW_MAP)})
             self.send_error(404)
         except FileNotFoundError:
             self.send_json({"error": "not found"}, 404)
         except Exception as e:
-            self.send_json({"error": str(e)}, 400)
+            self.send_json({"error": "Could not read the local preview package." if path.startswith("/redview/data/") else str(e)}, 400)
 
     def do_PUT(self):
         path = unquote(urlparse(self.path).path)

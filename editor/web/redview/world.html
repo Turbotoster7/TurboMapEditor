@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World map · Redview Workshop</title>
+<link rel="stylesheet" href="workshop.css">
+</head>
+<body class="world-page">
+<header>
+  <div class="brand">Redview <span>Workshop</span></div>
+  <div class="header-actions">
+    <button type="button" id="open-hosted" hidden>Open demo</button>
+    <label class="button file">Open map file<input id="map-file" type="file" accept=".redview,.json,application/json"></label>
+    <label class="button file">Open map folder<input id="map-folder" type="file" webkitdirectory></label>
+    <button type="button" id="settings-open">Settings</button>
+  </div>
+</header>
+<main>
+  <section class="stage" aria-label="World terrain preview">
+    <canvas id="viewport" tabindex="0" aria-label="World terrain. Use arrow keys to pan and plus or minus to zoom."></canvas>
+    <div class="stage-bar">
+      <button type="button" id="top" aria-pressed="true">Map view</button>
+      <button type="button" id="orbit" aria-pressed="false" title="75° vertical field of view">3D view</button>
+      <button type="button" id="fit">Fit map</button>
+      <button type="button" id="cloverleaf" hidden>Cloverleaf</button>
+      <button type="button" id="gullwing" hidden>Gullwing</button>
+      <button type="button" id="grandPeak" hidden>Grand Peak</button>
+      <button type="button" id="lastStallion" hidden>Last Stallion</button>
+    </div>
+    <p class="hint" id="controls">Drag to pan · Scroll to zoom</p>
+  </section>
+  <aside>
+    <h1 id="map-area">World map</h1>
+    <p id="coverage">Open a .redview file or an exported map folder.</p>
+    <div class="shading" id="roads-control" hidden>
+      <label class="toggle"><input type="checkbox" id="roads" checked> Road surfaces</label>
+      <p id="road-display">Road footprints are shown at map scale.</p>
+    </div>
+    <div class="shading" id="paths-control" hidden>
+      <label class="toggle"><input type="checkbox" id="paths" checked> Paths</label>
+    </div>
+    <div class="shading" id="detail-control" hidden>
+      <label class="toggle"><input type="checkbox" id="detail"> Show tile boundaries</label>
+    </div>
+    <div class="shading" id="effects-control" hidden>
+      <label class="toggle"><input type="checkbox" id="effects" checked> Post effects</label>
+    </div>
+    <div class="shading" id="scenery-controls" hidden>
+      <label class="toggle" id="ground-control"><input type="checkbox" id="ground" checked> Stock ground textures</label>
+      <label class="toggle"><input type="checkbox" id="buildings" checked> Buildings</label>
+      <label class="toggle"><input type="checkbox" id="foliage" checked> Foliage</label>
+      <label class="toggle"><input type="checkbox" id="wind" checked> Foliage wind preview</label>
+      <label class="toggle" id="motion-control" hidden><input type="checkbox" id="motion" checked> Animate scenery and water</label>
+      <label class="toggle"><input type="checkbox" id="rocks" checked> Rocks and structures</label>
+      <label class="toggle" id="water-control" hidden><input type="checkbox" id="water" checked> Water surfaces</label>
+      <label class="toggle" id="scatter-control" hidden><input type="checkbox" id="scatter" checked> Ground cover preview</label>
+      <label class="toggle" id="daylight-control" hidden><input type="checkbox" id="daylight" checked> <span id="sky-title">Sky and haze</span></label>
+      <div class="world-clock" id="clock-control" hidden>
+        <label for="world-time">Time of day</label>
+        <input id="world-time" type="time" value="12:00" step="60">
+        <button id="play-time" type="button">Play</button>
+      </div>
+      <label class="toggle" id="shadow-control" hidden><input type="checkbox" id="shadows" checked> Cast shadows</label>
+      <p id="scenery-display"></p>
+    </div>
+    <p id="stats"></p>
+    <p id="error" role="alert"></p>
+  </aside>
+</main>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form id="graphics-settings">
+    <h2 id="settings-title">Graphics settings</h2>
+    <label for="memory">Map VRAM budget</label>
+    <select id="memory">
+      <option value="64">64 MiB</option>
+      <option value="128">128 MiB</option>
+      <option value="256">256 MiB</option>
+      <option value="512">512 MiB</option>
+      <option value="1024">1 GiB</option>
+      <option value="2048">2 GiB</option>
+      <option value="3072">3 GiB</option>
+      <option value="4096">4 GiB</option>
+      <option value="6144">6 GiB</option>
+    </select>
+    <p>Controls map detail and the asset cache. Browser and display memory are additional.</p>
+    <label for="adapter">Graphics adapter preference</label>
+    <select id="adapter">
+      <option value="default">Automatic</option>
+      <option value="high-performance">High performance</option>
+      <option value="low-power">Power saving</option>
+    </select>
+    <p id="renderer"></p>
+    <p>Changing the adapter preference reloads the map. Your browser and operating system choose the adapter.</p>
+    <div class="dialog-actions">
+      <button type="button" id="settings-cancel">Cancel</button>
+      <button type="submit">Apply</button>
+    </div>
+  </form>
+</dialog>
+<script type="application/json" id="embedded-map"></script>
+<script src="world-daylight.js"></script>
+<script src="world-scenery.js"></script>
+<script src="world-map.js"></script>
+</body>
+</html>

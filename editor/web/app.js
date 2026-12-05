@@ -19,6 +19,7 @@ const S = {
   ghostYaw: 0,
   mouse: { x: 0, y: 0, wx: 0, wz: 0, inside: false },
   drag: null,            // {kind: "pan"|"move"|"box", ...}
+  grab: null,
   space: false,
   undo: [],
   redo: [],
@@ -527,11 +528,14 @@ function drawScale() {
 function hud() {
   $("hudPos").textContent = `x ${S.mouse.wx.toFixed(1)}  z ${S.mouse.wz.toFixed(1)}`;
   $("hudZoom").textContent = `${S.view.s >= 1 ? S.view.s.toFixed(1) : S.view.s.toFixed(2)} px/m`;
-  $("hudMode").textContent = S.draw ? drawHud() : S.placing ? `placing: ${short(S.placing.id)} (Q/E turn, Esc stops)` : "";
+  $("hudMode").textContent = S.grab?.kind === "key"
+    ? `Move ${S.grab.axis?.toUpperCase() || "XZ"} · Enter to place · Esc to cancel`
+    : S.draw ? drawHud() : S.placing ? `placing: ${short(S.placing.id)} (Q/E turn, Esc stops)` : "";
 }
 
 // ------------------------------------------------------------------ project
 function pushUndo() {
+  finishGrab(false);
   S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open }));
   if (S.undo.length > 150) S.undo.shift();
   S.redo = [];
@@ -546,8 +550,8 @@ function restore(snap) {
   S.sel.clear();
   refreshAll();
 }
-function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.undo.pop()); setDirty(true); }
-function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.redo.pop()); setDirty(true); }
+function undo() { finishGrab(false); if (!S.undo.length) return; S.redo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.undo.pop()); setDirty(true); }
+function redo() { finishGrab(false); if (!S.redo.length) return; S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.redo.pop()); setDirty(true); }
 function setDirty(d) { S.dirty = d; $("dirty").hidden = !d; }
 
 async function loadProjects(select) {
@@ -560,6 +564,7 @@ async function loadProjects(select) {
   else if (!list.length) await newProject();
 }
 async function openProject(id) {
+  finishGrab(false);
   if (S.dirty && !confirm("Unsaved changes will be lost. Open another project?")) { $("projectSelect").value = S.projectId; return; }
   S.project = await getJSON(`/api/project/${id}`);
   S.project.open = Object.assign({ walls: [], oob: [], streaming: false, drivable: false }, S.project.open || {});
@@ -574,6 +579,7 @@ async function openProject(id) {
   fit(); refreshAll();
 }
 async function newProject() {
+  finishGrab(false);
   const name = prompt("The new mod's name (e.g. TurboRivals Desert Town):", "TurboRivals New Map");
   if (!name) { $("projectSelect").value = S.projectId || ""; return; }
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) || "map";
@@ -596,6 +602,7 @@ function collect() {
   return out;
 }
 async function save(quiet) {
+  finishGrab(true);
   if (!S.project) return;
   await getJSON(`/api/project/${S.projectId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collect()) });
   setDirty(false); if (!quiet) toast("Saved");
@@ -624,6 +631,69 @@ function place(x, z) {
 }
 function r3(v) { return Math.round(v * 1000) / 1000; }
 function selected() { return [...S.sel].map((i) => S.project.objects[i]); }
+
+function pickObject(index, extend) {
+  if (index < 0) {
+    if (!extend) S.sel.clear();
+  } else if (extend) {
+    if (S.sel.has(index)) S.sel.delete(index);
+    else S.sel.add(index);
+  } else if (!S.sel.has(index)) {
+    S.sel = new Set([index]);
+  }
+  refreshInspector();
+  draw();
+}
+
+function beginGrab(kind, lead, from) {
+  if (S.grab || !S.sel.size || S.draw || S.placing) return false;
+  const objects = selected().map(o => ({ o, x: o.x, y: o.y, z: o.z }));
+  const anchor = objects.find(({ o }) => o === S.project.objects[lead]) || objects[0];
+  S.grab = { kind, from, objects, anchor, axis: null, delta: [0, 0, 0] };
+  draw();
+  return true;
+}
+
+function moveGrab(dx, dy, dz) {
+  if (!S.grab) return;
+  const { anchor, objects, axis } = S.grab;
+  S.grab.delta = [dx, dy, dz];
+  const [sx, sz] = snapXZ(anchor.x + dx, anchor.z + dz);
+  const step = parseFloat($("snapStep").value) || 1;
+  const shiftX = axis === "y" || axis === "z" || !dx ? 0 : sx - anchor.x;
+  const shiftZ = axis === "y" || axis === "x" || !dz ? 0 : sz - anchor.z;
+  const shiftY = axis === "y" ? ($("snapGrid").checked && dy ? Math.round(dy / step) * step : dy) : 0;
+  for (const { o, x, y, z } of objects) {
+    const nx = shiftX ? r3(x + shiftX) : x;
+    const ny = shiftY ? r3(y + shiftY) : y;
+    const nz = shiftZ ? r3(z + shiftZ) : z;
+    if (nx !== o.x || ny !== o.y || nz !== o.z) pendingTerrainFit.delete(o);
+    Object.assign(o, { x: nx, y: ny, z: nz });
+  }
+  refreshInspector();
+  draw();
+}
+
+function finishGrab(commit, notifyPreview = true) {
+  const grab = S.grab;
+  if (!grab) return;
+  S.grab = null;
+  const after = grab.objects.map(({ o }) => [o.x, o.y, o.z]);
+  const changed = grab.objects.some(({ x, y, z }, i) => x !== after[i][0] || y !== after[i][1] || z !== after[i][2]);
+  grab.objects.forEach(({ o, x, y, z }) => Object.assign(o, { x, y, z }));
+  if (commit && changed) {
+    pushUndo();
+    grab.objects.forEach(({ o }, i) => { [o.x, o.y, o.z] = after[i]; });
+  }
+  if (grab.from === "preview" && notifyPreview) previewFrame.contentWindow?.postMessage({ type: "mapsim-stop-grab" }, location.origin);
+  refreshInspector();
+  draw();
+}
+
+function toggleGrabAxis(key) {
+  S.grab.axis = S.grab.axis === key ? null : key;
+  moveGrab(...S.grab.delta);
+}
 function rotateSel(delta) {
   if (S.placing) { S.ghostYaw = norm(S.ghostYaw + delta); draw(); return; }
   const objs = selected(); if (!objs.length) return;
@@ -758,42 +828,43 @@ function zoomAt(px, py, f) {
 
 // ------------------------------------------------------------------ mouse
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-canvas.addEventListener("mousedown", (e) => {
+canvas.addEventListener("pointerdown", (e) => {
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [wx, wz] = toWorld(x, y);
+  if (S.grab) { finishGrab(e.button === 0); return; }
   if (S.draw && e.button === 2) {
     if (S.draw.bend) S.draw.bend = null; else if (S.draw.start) stopRoad(); else { S.draw = null; toolButtons(); }
     draw(); return;
   }
-  if (e.button === 2 || e.button === 1 || S.space) { S.drag = { kind: "pan", x, y, cx: S.view.cx, cz: S.view.cz }; canvas.classList.add("pan"); return; }
+  if (e.button === 2 || e.button === 1 || S.space) { S.drag = { kind: "pan", x, y, cx: S.view.cx, cz: S.view.cz }; canvas.setPointerCapture(e.pointerId); canvas.classList.add("pan"); return; }
   if (e.button !== 0 || !S.project) return;
   if (S.draw) { drawClick(wx, wz, e); return; }
   if (S.placing) { place(wx, wz); return; }
   const i = hit(wx, wz);
   if (i >= 0) {
-    if (e.shiftKey || e.ctrlKey) { S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); refreshInspector(); draw(); return; }
-    if (!S.sel.has(i)) S.sel = new Set([i]);
-    S.drag = { kind: "move", wx, wz, start: selected().map((o) => [o.x, o.z]), moved: false, lead: i };
-    refreshInspector(); draw();
+    pickObject(i, e.shiftKey || e.ctrlKey);
+    if (e.shiftKey || e.ctrlKey) return;
+    if (beginGrab("drag", i, "map")) S.drag = { kind: "move", wx, wz, moved: false };
   } else {
     if (!e.shiftKey) S.sel.clear();
     S.drag = { kind: "box", x0: x, y0: y, x1: x, y1: y, add: e.shiftKey };
     refreshInspector(); draw();
   }
+  if (S.drag) canvas.setPointerCapture(e.pointerId);
 });
-window.addEventListener("mousemove", (e) => {
+window.addEventListener("pointermove", (e) => {
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   S.mouse.x = x; S.mouse.y = y; [S.mouse.wx, S.mouse.wz] = toWorld(x, y);
   S.mouse.inside = x >= 0 && y >= 0 && x <= W && y <= H;
   const d = S.drag;
   if (d && d.kind === "pan") { S.view.cx = d.cx - (x - d.x) / S.view.s; S.view.cz = d.cz + (y - d.y) / S.view.s; }
-  else if (d && d.kind === "move") {
-    let dx = S.mouse.wx - d.wx, dz = S.mouse.wz - d.wz;
+  else if (d?.kind === "move") {
+    const dx = S.mouse.wx - d.wx, dz = S.mouse.wz - d.wz;
     if (!d.moved && Math.hypot(dx, dz) * S.view.s < 3) return;
-    if (!d.moved) { pushUndo(); d.moved = true; }
-    const objs = selected(), lead = S.project.objects[d.lead], li = objs.indexOf(lead);
-    if (li >= 0 && $("snapGrid").checked) { const [sx, sz] = snapXZ(d.start[li][0] + dx, d.start[li][1] + dz); dx = sx - d.start[li][0]; dz = sz - d.start[li][1]; }
-    objs.forEach((o, k) => { o.x = r3(d.start[k][0] + dx); o.z = r3(d.start[k][1] + dz); });
-    refreshInspector();
+    d.moved = true;
+    moveGrab(dx, 0, dz);
+  } else if (S.grab?.kind === "key" && S.grab.from === "map" && S.mouse.inside) {
+    const start = S.grab.mouse ??= { ...S.mouse };
+    moveGrab(S.mouse.wx - start.wx, (start.y - y) / S.view.s, S.mouse.wz - start.wz);
   } else if (d && d.kind === "box") { d.x1 = x; d.y1 = y; }
   if (S.mouse.inside && !d) {
     const h = heightAt(S.mouse.wx, S.mouse.wz);
@@ -801,7 +872,7 @@ window.addEventListener("mousemove", (e) => {
   }
   draw();
 });
-window.addEventListener("mouseup", () => {
+canvas.addEventListener("pointerup", () => {
   const d = S.drag; S.drag = null; canvas.classList.remove("pan");
   if (d && d.kind === "box" && S.project) {
     const [ax, az] = toWorld(Math.min(d.x0, d.x1), Math.max(d.y0, d.y1)), [bx, bz] = toWorld(Math.max(d.x0, d.x1), Math.min(d.y0, d.y1));
@@ -810,12 +881,19 @@ window.addEventListener("mouseup", () => {
     }
     refreshInspector();
   }
-  if (d && d.kind === "move" && d.moved) refreshStats();
+  if (d?.kind === "move" && S.grab?.from === "map") finishGrab(true);
   if (d && d.kind === "pan") renderAreas();
+  draw();
+});
+canvas.addEventListener("lostpointercapture", () => {
+  S.drag = null;
+  canvas.classList.remove("pan");
+  if (S.grab?.from === "map" && S.grab.kind === "drag") finishGrab(false);
   draw();
 });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
+  if (S.grab) return;
   if (e.shiftKey) { rotateSel(e.deltaY > 0 ? 1 : -1); return; }
   const r = canvas.getBoundingClientRect();
   zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY > 0 ? 1 / 1.2 : 1.2);
@@ -826,15 +904,26 @@ canvas.addEventListener("mouseleave", () => { S.mouse.inside = false; draw(); })
 window.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
-  if (typing) return;
+  if (typing || e.target.getAttribute?.("role") === "separator") return;
+  const k = e.key.toLowerCase();
+  if (S.grab) {
+    if (k === "escape" || k === "enter") finishGrab(k === "enter");
+    else if (["x", "y", "z"].includes(k) && !e.ctrlKey && !e.metaKey && !e.repeat) toggleGrabAxis(k);
+    e.preventDefault();
+    return;
+  }
+  if (k === "g" && !e.ctrlKey && !e.metaKey && beginGrab("key", null, "map")) {
+    if (S.mouse.inside) S.grab.mouse = { ...S.mouse };
+    e.preventDefault();
+    return;
+  }
   if (S.draw) {
     const kk = e.key.toLowerCase();
     if (kk === "escape") { e.preventDefault(); S.draw = null; toolButtons(); draw(); return; }
     if (kk === "enter") { e.preventDefault(); stopRoad(); return; }
     if (kk === "backspace") { e.preventDefault(); if (S.draw.bend) S.draw.bend = null; else stopRoad(); draw(); return; }
   }
-  const k = e.key.toLowerCase();
-  if (e.ctrlKey && k === "z") { e.preventDefault(); undo(); }
+  if (e.ctrlKey && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (e.ctrlKey && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (e.ctrlKey && k === "d") { e.preventDefault(); duplicateSel(); }
   else if (k === "delete" || k === "backspace") { e.preventDefault(); deleteSel(); }
@@ -854,6 +943,14 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => { if (e.key === " ") S.space = false; if (e.key === "Shift") { S.shift = false; draw(); } });
 window.addEventListener("keydown", (e) => { if (e.key === "Shift") { S.shift = true; draw(); } });
 canvas.addEventListener("dblclick", (e) => { if (S.draw) { e.preventDefault(); finishDraw(); } });
+document.addEventListener("pointerdown", event => {
+  if (S.grab && event.target !== canvas) finishGrab(false);
+});
+window.addEventListener("blur", () => {
+  S.space = false;
+  S.shift = false;
+  if (S.grab?.from === "map") finishGrab(false);
+});
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 // ------------------------------------------------------------------ panels
@@ -995,7 +1092,8 @@ function updatePreview() {
     const { r, u, f } = basis(o);
     return [o.bp, ...r, ...u, ...f, o.x, o.y, o.z];
   });
-  const message = { type: "mapsim-project", project: S.projectId, objects, selected: [...S.sel] };
+  const bounds = (S.project?.objects || []).map(o => S.byName.get(o.bp)?.box ?? [-5, 0, -5, 5, 5, 5]);
+  const message = { type: "mapsim-project", project: S.projectId, revision: S.historyRevision, objects, bounds, selected: [...S.sel] };
   const snapshot = JSON.stringify(message);
   if (snapshot === previewSnapshot) return;
   previewSnapshot = snapshot;
@@ -1008,8 +1106,12 @@ window.addEventListener("message", (e) => {
     previewReady = true;
     previewMapOpen = false;
     previewSnapshot = "";
-    previewState.textContent = "Open a .redview map below.";
+    previewState.textContent = S.tool.previewMap ? "Loading the local map…" : "Open a .redview map below.";
     updatePreview();
+  } else if (e.data?.type === "mapsim-error") {
+    clearTimeout(previewTimer);
+    previewState.textContent = e.data.graphics ? "This browser needs WebGL 2 for the 3D view."
+      : "Could not open the map. Choose a .redview file below.";
   } else if (e.data?.type === "mapsim-count" && Number.isInteger(e.data.matched) && Number.isInteger(e.data.total)) {
     previewMapOpen = true;
     $("previewFocus").disabled = S.sel.size !== 1;
@@ -1017,27 +1119,51 @@ window.addEventListener("message", (e) => {
       ? `${e.data.matched} project object${e.data.matched === 1 ? "" : "s"} previewed`
       : `${e.data.matched} of ${e.data.total} project objects have meshes in this map`;
     if (previewState.textContent !== label) previewState.textContent = label;
+  } else if (!previewPane.hidden && S.project && e.data?.project === S.projectId) {
+    const { type, revision, index, extend, kind, delta, key } = e.data;
+    if (type === "mapsim-edit-start" && revision === S.historyRevision) {
+      if (S.draw || S.placing || S.grab) {
+        previewFrame.contentWindow.postMessage({ type: "mapsim-stop-grab" }, location.origin);
+        return;
+      }
+      if (Number.isInteger(index) && index >= -1 && index < S.project.objects.length) pickObject(index, !!extend);
+      if ((kind === "key" || (kind === "drag" && index >= 0 && !extend))
+          && !beginGrab(kind, index, "preview")) {
+        previewFrame.contentWindow.postMessage({ type: "mapsim-stop-grab" }, location.origin);
+      }
+    } else if (S.grab?.from === "preview") {
+      if (type === "mapsim-move" && Array.isArray(delta) && delta.length === 3
+          && delta.every(v => Number.isFinite(v) && Math.abs(v) <= 16384)) moveGrab(...delta);
+      if (type === "mapsim-grab-axis" && ["x", "y", "z"].includes(key)) toggleGrabAxis(key);
+      if (type === "mapsim-edit-end") finishGrab(e.data.commit === true, false);
+    } else if (type === "mapsim-history" && revision === S.historyRevision) {
+      if (e.data.redo === true) redo();
+      else undo();
+    } else if (type === "mapsim-edit-start") {
+      previewFrame.contentWindow.postMessage({ type: "mapsim-stop-grab" }, location.origin);
+    }
   }
 });
 $("previewFocus").onclick = () => {
   const [object] = selected();
   if (object) previewFrame.contentWindow.postMessage({ type: "mapsim-focus", position: [object.x, object.y, object.z] }, location.origin);
 };
-$("btnPreview").onclick = () => {
-  if (!S.tool.redview) {
-    toast("Use the MapSim Redview Workshop checkout next to TurboMapEditor, then restart the editor.", true);
-    return;
-  }
-  previewPane.hidden = !previewPane.hidden;
-  previewPane.parentElement.classList.toggle("preview-open", !previewPane.hidden);
-  $("btnPreview").setAttribute("aria-expanded", String(!previewPane.hidden));
-  if (!previewPane.hidden && !previewFrame.hasAttribute("src")) {
-    previewFrame.src = "/redview/world.html#mapsim=1&budget=256";
+function showPreview(open) {
+  if (!open && S.grab?.from === "preview") finishGrab(false);
+  previewPane.hidden = $("splitPreview").hidden = !open;
+  previewPane.parentElement.classList.toggle("preview-open", open);
+  $("btnPreview").setAttribute("aria-expanded", String(open));
+  if (open && !previewFrame.hasAttribute("src")) {
+    previewFrame.src = "/redview/world.html#mapsim=1" + (S.tool.previewMap ? "&local=1" : "");
     previewTimer = setTimeout(() => {
-      previewState.textContent = "Redview did not connect. Check that its MapSim branch is selected and reload the editor.";
+      previewState.textContent = "The 3D view could not start. Reload the editor to try again.";
     }, 5000);
   }
   updatePreview();
+}
+$("btnPreview").onclick = () => {
+  showPreview(previewPane.hidden);
+  localStorage.setItem("tme.preview", String(!previewPane.hidden));
 };
 $("btnSave").onclick = () => save();
 $("btnUndo").onclick = undo;
@@ -1085,6 +1211,7 @@ $("btnBuild").onclick = async () => {
   try {
     await save(true);
     await getJSON(`/api/build/${S.projectId}`, { method: "POST" });
+    $("buildDetails").open = true;
     $("btnBuild").disabled = true; pollBuild();
   } catch (e) { toast(e.message, true); }
 };
@@ -1118,7 +1245,13 @@ async function pollBuild() {
     S.tool = await getJSON("/api/status");
     S.tool.ok = S.tool.tool;
     await loadProjects();
+    const previewPreference = localStorage.getItem("tme.preview");
+    if (previewPreference === "true" || (previewPreference !== "false" && S.tool.previewMap)) showPreview(true);
     const b = await getJSON("/api/build");
-    if (b.running) { $("btnBuild").disabled = true; pollBuild(); }
+    if (b.running) {
+      $("buildDetails").open = true;
+      $("btnBuild").disabled = true;
+      pollBuild();
+    }
   } catch (e) { toast("Could not load the map data: " + e.message, true); }
 })();
