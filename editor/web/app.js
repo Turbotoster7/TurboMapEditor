@@ -946,10 +946,11 @@ function updatePreview() {
     const { r, u, f } = basis(o);
     return [o.bp, ...r, ...u, ...f, o.x, o.y, o.z];
   });
-  const snapshot = JSON.stringify({ project: S.projectId, objects });
+  const message = { type: "mapsim-project", project: S.projectId, objects, selected: [...S.sel] };
+  const snapshot = JSON.stringify(message);
   if (snapshot === previewSnapshot) return;
   previewSnapshot = snapshot;
-  previewFrame.contentWindow.postMessage({ type: "mapsim-project", project: S.projectId, objects }, location.origin);
+  previewFrame.contentWindow.postMessage(message, location.origin);
 }
 window.addEventListener("message", (e) => {
   if (e.origin !== location.origin || e.source !== previewFrame.contentWindow) return;

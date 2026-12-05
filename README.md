@@ -32,9 +32,9 @@ next to TurboMapEditor and use its `MapSim` branch. If it lives elsewhere, set
 
 Click **3D preview** and open a locally exported county `.redview` file in
 the pane. Move an object on the 2D map or change its position in the inspector.
-The 3D pane follows the project in memory, including undo and redo. Use
-**Focus selection** to bring the camera to the selected object. Saving and
-building still work from the editor's original controls.
+The 3D pane follows the project in memory, including undo and redo. Objects you
+select on the 2D map are highlighted in 3D. Use **Focus selection** to bring the
+camera to a single selected object. Save or build from the editor as usual.
 
 The preview draws the stock map and the project objects whose blueprint names
 match meshes in the export. The count shows how many matched. Removing stock
