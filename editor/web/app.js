@@ -605,7 +605,7 @@ function place(x, z) {
   pushUndo();
   [x, z] = snapXZ(x, z);
   const h = heightAt(x, z), road = it.group === "road";
-  // a road part's middle 0.3 m over the ground (over the grass and stones); a building 0.1 m into it
+  // Use the road lift from View. Place a building 0.1 m into the ground.
   const y = road ? h.y + lift() - (it.midY || 0) : h.y - 0.1;
   const o = { bp: it.name, x: r3(x), y: r3(y), z: r3(z), yaw: norm(S.ghostYaw), layer: road ? "roads" : "static" };
   S.project.objects.push(o);
@@ -639,9 +639,9 @@ function duplicateSel() {
   S.sel = new Set(objs.map((o, k) => start + k)); refreshAll();
 }
 function groundSel() { const objs = selected(); if (objs.length) { pushUndo(); fitObjects(objs, false); } }
-// Fit to terrain (02.12): the 2 m terrain under each object. A road part: its middle 0.3 m over the ground
-// (over the grass and stones), pitched to the heights at its ends and rolled to those at its sides, less
-// its own slope and bank (a sloped part is not tilted twice). A building: on the lowest ground under it.
+// Fit the road's start at the configured lift. Use its ends and sides for pitch
+// and roll, with its built-in slope and bank subtracted. Fit buildings to the
+// lowest sampled ground under them.
 async function fitObjects(objs, quiet) {
   const pts = [], jobs = [];
   for (const o of objs) {
@@ -1047,7 +1047,7 @@ async function pollBuild() {
   if (b.error) { st.textContent = "failed"; st.className = "chip err"; toast("The build failed: " + b.error, true); return; }
   if (b.result) {
     st.textContent = `v${b.result.version} ready`; st.className = "chip ok";
-    toast(`Done: ${b.result.file.split(/[\\/]/).pop()} is in Downloads. The next build will be v${b.result.next}`);
+    toast(`Built ${b.result.file.split(/[\\/]/).pop()}. See the build log for its location. Next version: v${b.result.next}.`);
     const keepSel = new Set(S.sel), view = { ...S.view };
     S.dirty = false; await openProject(S.projectId); S.sel = keepSel; S.view = view; refreshAll();
   }

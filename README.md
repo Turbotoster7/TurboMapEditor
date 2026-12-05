@@ -58,17 +58,16 @@ The preview stays inside the local editor. Keep the map file on your machine.
   leaves a gap: the preview turns red) - smooth curves need road geometry of our own (planned).
 - On the map: click to select, drag to move, drag on empty ground to select a box, right mouse to pan,
   wheel to zoom, `Shift`+wheel to turn by 1 degree, `Ctrl+D` duplicate, `Del` delete, `Ctrl+Z` undo.
-- The inspector: x, y (height), z, turn, and for road pieces the pitch (along: a ramp) and roll (across).
-  **Fit to terrain** puts a road piece 0.3 m over the ground under it, pitched and rolled to it (its own
-  slope taken off), and a building onto the lowest ground under it; with "fit to the terrain when
-  placing" (View) every new object is fitted as it is put down. The map shows the terrain's relief and
-  the ground's height under the cursor.
+- The inspector edits position and heading. Roads also have pitch and roll. **Fit to terrain** sets
+  those angles from the ground and lifts the start of the road by the amount set under **View**
+  (0.1 m by default). It fits a building to the lowest sampled ground under it. Enable **Fit to
+  terrain when placing** under **View** to fit new objects as you place them.
 - **Areas**: per area, take out its invisible walls and/or its out-of-bounds rule; for the whole map,
   switch the roads' streaming off (the bypass of the out-of-bounds softlock) and make non-drivable
   surfaces drivable. Walls are red on the map, bounds orange, opened ones green.
-- **Build mod**: saves, writes the plan (`mods/<name>_v<version>.txt`), runs RoadTool, puts
-  `<name> v<version>.fbmod` in `mods/` and in Downloads, and raises the version for the next build
-  (Frosty applies a mod again only under a new name or version).
+- **Build mod** saves the project and runs RoadTool. The plan and `.fbmod` are saved in `mods/`.
+  By default it also copies the mod to Downloads when that folder is available. The build log
+  shows the output location. The next build gets a new version so Frosty can apply it again.
 - Everyone in a session needs the same map mod and version.
 
 ## Layout
