@@ -12,6 +12,7 @@ data/game/terrain/chunks/<id>.bin (RoadTool chunksave), writes:
 import os
 import struct
 import sys
+import tempfile
 import uuid
 
 import numpy as np
@@ -132,13 +133,20 @@ def build():
         ok = ~np.isnan(v)
         tgt[ok] = v[ok]
         painted += 1
+    if not painted or not np.isfinite(grid).any():
+        raise SystemExit("No terrain heights were read. Extract the terrain chunks first.")
     print(f"{painted} heightfields painted; heights {np.nanmin(grid):.1f}..{np.nanmax(grid):.1f} m")
     g2 = grid[:G, :G]
-    out = np.where(np.isnan(g2), 0, np.round(g2 * 32)).astype("<u2")
-    out.tofile(os.path.join(GAME, "terrain_2m.u16"))
     g8 = g2[::4, ::4]
-    np.where(np.isnan(g8), 0, np.round(g8 * 32)).astype("<u2").tofile(os.path.join(GAME, "terrain_8m.u16"))
-    relief(g8, os.path.join(GAME, "relief.png"))
+    with tempfile.TemporaryDirectory(dir=GAME) as staging:
+        for name, heights in [("terrain_2m.u16", g2), ("terrain_8m.u16", g8)]:
+            encoded = np.where(np.isnan(heights), 0, np.round(heights * 32)).astype("<u2")
+            encoded.tofile(os.path.join(staging, name))
+        relief(g8, os.path.join(staging, "relief.png"))
+        # The running editor reads these paths. Publish the fine grid last, once
+        # the relief and fast heights are ready.
+        for name in ("relief.png", "terrain_8m.u16", "terrain_2m.u16"):
+            os.replace(os.path.join(staging, name), os.path.join(GAME, name))
     print("->", os.path.join(GAME, "terrain_2m.u16"), "terrain_8m.u16, relief.png")
 
 

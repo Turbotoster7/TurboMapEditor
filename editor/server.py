@@ -199,7 +199,7 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/heights":
                 pts = self.body_json()
                 if not os.path.exists(TERRAIN_2M):
-                    return self.send_json({"error": "no terrain: run scripts/terrain.py"}, 404)
+                    return self.send_json({"error": r"No terrain heights. Run .\scripts\extract.ps1 -TerrainOnly, then reload the editor."}, 404)
                 return self.send_json({"h": heights(pts)})
             if path.startswith("/api/build/"):
                 name = path.rsplit("/", 1)[1]

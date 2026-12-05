@@ -660,7 +660,7 @@ async function fitObjects(objs, quiet) {
   }
   let h;
   try { h = (await getJSON("/api/heights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pts) })).h; }
-  catch (e) { toast("No terrain heights: run scripts\\terrain.py (" + e.message + ")", true); return; }
+  catch (e) { toast(`Could not fit to terrain. ${e.message}`, true); return; }
   let missed = 0;
   for (const j of jobs) {
     const o = j.o, it = j.it;

@@ -87,6 +87,21 @@ The preview stays inside the local editor. Keep the map file on your machine.
 
 ## Rebuilding the map data
 
+If the editor says **No terrain heights**, set up the terrain on its own.
+Use the same game folder as RoadTool. This enables **Fit to terrain**, cursor
+heights and the relief under the 2D map. Reload the editor when it finishes.
+
+```powershell
+python -m pip install numpy pillow
+.\scripts\extract.ps1 -TerrainOnly
+```
+
+Pass `-Python` with the path to your Python executable if it is outside PATH.
+Use `-Work` if you built RoadTool in a custom directory. The generated files
+stay under this checkout's `data/game/`.
+
+To refresh the rest of the editor data as well:
+
     powershell -File scripts\extract.ps1
 
 It takes the areas, the road parts, the AI network and the terrain out of the game (the terrain's
