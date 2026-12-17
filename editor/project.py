@@ -96,6 +96,12 @@ def plan_lines(project):
         lines.append(f"bend|{m}")
     for sub, member in project.get("hide", {}).get("collision", []):
         lines.append(f"memberparts|{sub}|{member}|0")
+    # (14.12) the project's streaming zone drawn over new ground (the editor's Area tool): RoadTool checks
+    # that it keeps the game's outline and enters no other zone (docs/techniques.md, zoneshape)
+    zone = project.get("zone") or {}
+    if zone.get("zone") and len(zone.get("outline") or []) >= 3:
+        pts = ";".join(f"{x:.3f},{z:.3f}" for x, z in zone["outline"])
+        lines.append(f"zoneshape|{zone['zone']}|{pts}")
     lines += [l for l in project.get("extra", []) if l.strip()]
     layers = project.get("layers", {})
     for o in project.get("objects", []):

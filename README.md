@@ -60,15 +60,30 @@ the live preview. The preview is based on
   Far-view buildings (DZ2/DZ3: they vanish up close and leave their collision) are hidden unless asked
   for; the one that crashes the game cannot be placed. Road parts from R18's other sublevels are marked
   TEST: they are brought into the project's sublevel - try them alone in the game first.
-- **Draw roads** (Road `R`, Curve `C`, top left of the map), as in a city builder: click where the road
-  starts, then every click builds the road up to there at once and the next stretch goes on from its
-  end; for a curve, a click for the bend and one for the end. `Shift` turns in 15-degree steps; right
-  click or `Enter` starts a new road with the next click; `Esc` goes back to Select; starting or ending
-  on a road's end (green ring) joins it. The road part picked in the Roads catalog (Part5 when none is)
-  is laid in whole parts, end to start (each part's own ends, so they meet to the millimetre), each
-  fitted to the terrain; roads lie 0.1 m over the ground (View). The parts are the game's own, rigid and
-  about 100 m long: a curve is made of straight parts turned at the joints (over 20 degrees a joint
-  leaves a gap: the preview turns red) - smooth curves need road geometry of our own (planned).
+- **Draw roads** (Road `R`, Curve `C`, Freeform `V`, top left of the map), as in a city builder: click
+  where the road starts, then every click builds the road up to there at once and the next stretch goes
+  on from its end. `Shift` turns in 15-degree steps; right click or `Enter` starts a new road with the
+  next click; `Esc` goes back to Select; starting or ending on a road's end (green ring) joins it.
+  - **Road** lays the part picked in the Roads catalog (Part5 when none is) in whole parts along a
+    straight line, each fitted to the terrain.
+  - **Curve**: a click for the bend, one for the end. Going on from a road, the bend stays on the road's
+    heading, so the curve leaves it without a kink (`Alt` frees it).
+  - **Freeform**: every click is the end of an arc that goes on from the road's end without a kink.
+  - Curve and Freeform lay the picked part's whole family - its curved parts and short straights - chosen
+    to follow the line (`editor/web/roadsolve.js`), each part's start on the last one's end in 3D: no
+    gap, no kink, no step across, the pitch following the ground. The tightest R18 curve is R 117 m: a
+    tighter line is followed as closely as the parts go (amber), and so is a road that runs into the
+    ground (the label by the cursor says how deep). Most curved R18 parts come from R18's other
+    sublevels (TEST in the catalog): try them in the game.
+  - The parts are the game's own, rigid and about 100 m long; roads lie 0.1 m over the ground (View).
+- **New ground** (Area `A`, or Areas > New ground): a sublevel loads only while the car is in a
+  streaming zone that loads it, and the game's zones run along its roads. Draw the project's zone over
+  the ground you build on - drag a corner, drag an edge's dot for a new corner, right click takes one
+  out; a corner snaps to another zone's corner. The editor checks what RoadTool checks (the new outline
+  keeps the old one and enters no other zone), lists the walls and bounds still standing on the new
+  ground and opens them with one click. Project details counts the objects outside the zone. The build
+  writes it as `zoneshape`. `projects/dust_lake_frontier.json` starts the west of Dust Lake this way.
+- `?project=<id>` in the address opens that project.
 - On the map: click to select, drag to move, drag on empty ground to select a box, right mouse to pan,
   wheel to zoom, `Shift`+wheel to turn by 1 degree, `Ctrl+D` duplicate, `Del` delete, `Ctrl+Z` undo.
 - The inspector edits position and heading. Roads also have pitch and roll. **Fit to terrain** sets

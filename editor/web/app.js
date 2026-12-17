@@ -25,7 +25,7 @@ const S = {
   redo: [],
   historyRevision: 0,
   dirty: false,
-  layers: { relief: true, ai: true, roads: true, objects: true, walls: true, oob: true, grid: false, labels: true },
+  layers: { relief: true, ai: true, roads: true, objects: true, walls: true, oob: true, zones: false, grid: false, labels: true },
   tool: { ok: false },
   group: "building",
 };
@@ -169,6 +169,11 @@ async function loadData() {
     op.moveTo(...pts[0]); for (let i = 1; i < 4; i++) op.lineTo(...pts[i]); op.closePath();
   }
   S.paths = { aiOn, aiOff, roads: rp, objects: op };
+  // the road parts' exact end rows and centrelines (the curves' solver), and the streaming zones - in the
+  // background: the map works without them, with the catalog's ends and no zones
+  getJSON("/data/road_library.json").then((lib) => { S.lib = new Map(lib.parts.map((q) => [q.bp, q])); S.candCache = null; draw(); })
+    .catch(() => toast("No road library: curves are laid of the picked part alone", true));
+  getJSON("/data/stream_zones.json").then((z) => { S.zones = z.zones; refreshStats(); renderZone(); draw(); }).catch(() => {});
   // where the heights come from: road triangles' middles, then the placed objects
   const n = t.length / 6, hx = new Float32Array(n), hz = new Float32Array(n);
   for (let i = 0; i < n; i++) { hx[i] = (t[6 * i] + t[6 * i + 2] + t[6 * i + 4]) / 3; hz[i] = (t[6 * i + 1] + t[6 * i + 3] + t[6 * i + 5]) / 3; }
@@ -236,6 +241,7 @@ function render() {
     ctx.strokeStyle = "rgba(131,145,173,.55)"; ctx.lineWidth = px; ctx.stroke(S.paths.objects);
   }
   drawAreas(px);
+  drawZones(px);
   drawProject(px);
   drawGhost(px);
   drawRoadPreview(px);
@@ -280,6 +286,193 @@ function drawAreas(px) {
     ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
   }
 }
+// ------------------------------------------------------------------ new ground: the streaming zone (14.12)
+// A sublevel's roads and buildings load only while the car is in a streaming zone that loads the
+// sublevel, and the zones are 200-500 m corridors along the game's roads (docs/techniques.md, "Streaming
+// zones"): to build past them, the project's zone - the one that loads its sublevel - is drawn bigger
+// (RoadTool `zoneshape`), as a city builder buys the next tile. The Area tool (A) drags the outline's
+// corners; a drag on an edge's middle adds a corner; a right click on one takes it out. A corner near
+// another zone's corner snaps to it, so the new side can run along a neighbour's edge. RoadTool refuses an
+// outline that leaves out part of the old one or enters another zone: the editor checks the same on the
+// same 10 m grid, and lists the areas whose walls and bounds stand on the new ground.
+function projectZone() {
+  if (!S.zones || !S.project) return null;
+  const sub = "levels/hp2/" + (S.project.area || "").toLowerCase();
+  return S.zones.find((z) => z.sublevels.includes(sub)) || null;
+}
+function zoneOutline() {
+  const z = projectZone();
+  if (!z) return null;
+  const g = S.project.zone;
+  return g && g.zone === z.guid && g.outline?.length >= 3 ? g.outline : z.outline;
+}
+function bbox(P) {
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const [x, z] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  return [x0, z0, x1, z1];
+}
+function polyArea(P) { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += P[j][0] * P[i][1] - P[i][0] * P[j][1]; return Math.abs(a) / 2; }
+function crosses(P) {                                             // do two edges of the outline cross?
+  const n = P.length, side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    const a = P[i], b = P[(i + 1) % n], c = P[j], d = P[(j + 1) % n];
+    if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+  }
+  return false;
+}
+// what RoadTool will say about the outline, and which areas' walls and bounds stand on the new ground
+function zoneCheck() {
+  const z = projectZone();
+  if (!z) return null;
+  const P = zoneOutline(), key = JSON.stringify([P, S.project.open.walls, S.project.open.oob]);
+  if (S.zoneCheck?.key === key) return S.zoneCheck;
+  const old = z.outline, [x0, z0, x1, z1] = bbox(P.concat(old)), nb = bbox(P);
+  const hit = (b, x, y) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+  const others = S.zones.filter((o) => o !== z).map((o) => ({ id: o.id, P: o.outline, b: bbox(o.outline) }))
+    .filter((o) => o.b[0] <= nb[2] && o.b[2] >= nb[0] && o.b[1] <= nb[3] && o.b[3] >= nb[1]);
+  const bands = [];
+  for (const a of S.data.areas || []) for (const w of a.oobShapes || []) {
+    const Q = []; for (let i = 0; i < w.p.length; i += 2) Q.push([w.p[i], w.p[i + 1]]);
+    const b = bbox(Q);
+    if (b[0] <= nb[2] && b[2] >= nb[0] && b[1] <= nb[3] && b[3] >= nb[1]) bands.push({ area: a.area, P: Q, b });
+  }
+  let cells = 0, lost = 0, overlap = 0;
+  const into = new Set(), bounds = new Set();
+  for (let x = x0; x <= x1; x += 10) for (let y = z0; y <= z1; y += 10) {
+    const inNew = inPoly(x, y, P), inOld = inPoly(x, y, old);
+    if (inNew) cells++;
+    if (!inNew && inOld) lost++;
+    if (!inNew || inOld) continue;
+    for (const o of others) if (hit(o.b, x, y) && inPoly(x, y, o.P)) { overlap++; into.add(o.id); break; }
+    for (const w of bands) if (hit(w.b, x, y) && inPoly(x, y, w.P)) bounds.add(w.area);
+  }
+  // walls: an area's invisible wall with a point on the new ground
+  const walls = new Set();
+  for (const a of S.data.areas || []) for (const w of a.walls || []) {
+    for (let i = 0; i < w.p.length; i += 2) if (inPoly(w.p[i], w.p[i + 1], P) && !inPoly(w.p[i], w.p[i + 1], old)) { walls.add(a.area); break; }
+  }
+  const open = S.project.open;
+  S.zoneCheck = {
+    key, zone: z, grown: P !== old, km2: cells / 1e4, oldKm2: polyArea(old) / 1e6, lost, overlap, into: [...into], crossing: crosses(P),
+    bounds: [...bounds].filter((a) => !open.oob.includes(a) && (S.areaBy.get(a)?.oobRules || []).length),
+    walls: [...walls].filter((a) => !open.walls.includes(a) && ((S.areaBy.get(a)?.wallPhysics || []).length || (S.areaBy.get(a)?.walls || []).length)),
+  };
+  return S.zoneCheck;
+}
+function zoneProblem(c) {
+  if (!c) return "";
+  if (c.crossing) return "its edges cross";
+  if (c.lost) return `it leaves out ${c.lost * 100} m² of the game's zone`;
+  if (c.overlap) return `it enters zone ${c.into.join(", ")} (${c.overlap * 100} m²)`;
+  return "";
+}
+function drawZones(px) {
+  if (!S.zones || !S.project) return;
+  const z = projectZone(), show = S.layers.zones, P = zoneOutline();
+  if (show) {
+    ctx.lineWidth = 1.2 * px; ctx.strokeStyle = "rgba(180,162,242,.55)";
+    for (const o of S.zones) if (o !== z) { ctx.beginPath(); o.outline.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke(); }
+  }
+  if (!z || !(show || S.zoneEdit || S.project.zone)) return;
+  const bad = !!zoneProblem(zoneCheck());
+  ctx.beginPath(); P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+  ctx.fillStyle = bad ? "rgba(239,127,110,.10)" : "rgba(103,210,226,.07)"; ctx.fill();
+  ctx.lineWidth = 2 * px; ctx.strokeStyle = bad ? "#EF7F6E" : "#67D2E2"; ctx.stroke();
+  if (P !== z.outline) {                                          // the game's own outline under it
+    ctx.beginPath(); z.outline.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.setLineDash([6 * px, 5 * px]); ctx.lineWidth = 1.2 * px; ctx.strokeStyle = "rgba(155,228,239,.6)"; ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (!S.zoneEdit) return;
+  for (let i = 0; i < P.length; i++) {
+    const [x, y] = P[i], [nx, ny] = P[(i + 1) % P.length];
+    ctx.fillStyle = "rgba(155,228,239,.8)"; ctx.beginPath(); ctx.arc((x + nx) / 2, (y + ny) / 2, 3.5 * px, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = S.zoneEdit.index === i ? "#fff" : "#67D2E2"; ctx.fillRect(x - 5 * px, y - 5 * px, 10 * px, 10 * px);
+    ctx.strokeStyle = "#04121A"; ctx.lineWidth = px; ctx.strokeRect(x - 5 * px, y - 5 * px, 10 * px, 10 * px);
+  }
+}
+function toggleZoneEdit() {
+  if (S.zoneEdit) return stopZoneEdit();
+  if (!S.project) return;
+  if (!projectZone()) { toast(S.zones ? `No streaming zone loads ${S.project.area}` : "The streaming zones are not loaded (data/editor/stream_zones.json)", true); return; }
+  S.draw = null; S.placing = null; S.sel.clear();
+  S.zoneEdit = { index: -1 };
+  renderCatalog(); refreshInspector(); toolButtons(); renderZone(); draw();
+}
+function stopZoneEdit() { S.zoneEdit = null; toolButtons(); renderZone(); draw(); }
+// the outline the project keeps: made from the game's on the first change
+function editableOutline() {
+  const z = projectZone();
+  if (!S.project.zone || S.project.zone.zone !== z.guid) S.project.zone = { zone: z.guid, outline: z.outline.map(([x, y]) => [x, y]) };
+  return S.project.zone.outline;
+}
+function zoneHandle(px, py) {
+  const P = zoneOutline(), r = 9;
+  for (let i = 0; i < P.length; i++) { const [sx, sy] = toScreen(...P[i]); if (Math.hypot(sx - px, sy - py) < r) return { corner: i }; }
+  for (let i = 0; i < P.length; i++) {
+    const [ax, ay] = toScreen(...P[i]), [bx, by] = toScreen(...P[(i + 1) % P.length]);
+    if (Math.hypot((ax + bx) / 2 - px, (ay + by) / 2 - py) < r) return { edge: i };
+  }
+  return null;
+}
+function zoneGrab(px, py) {
+  const h = zoneHandle(px, py);
+  if (!h) return false;
+  pushUndo();
+  const P = editableOutline();
+  if (h.edge != null) { const [a, b] = [P[h.edge], P[(h.edge + 1) % P.length]]; P.splice(h.edge + 1, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); S.zoneEdit.index = h.edge + 1; }
+  else S.zoneEdit.index = h.corner;
+  draw();
+  return true;
+}
+function zoneDrag(px, py) {
+  const P = S.project.zone?.outline, i = S.zoneEdit?.index;
+  if (!P || i == null || i < 0) return;
+  let [x, y] = snapXZ(...toWorld(px, py));
+  let best = 12;                                                    // onto another zone's corner, or the game's own
+  for (const o of S.zones) for (const q of o.outline) {
+    const [sx, sy] = toScreen(...q), d = Math.hypot(sx - px, sy - py);
+    if (d < best) { best = d; [x, y] = q; }
+  }
+  P[i] = [r3(x), r3(y)];
+  draw();
+}
+function zoneDrop() { if (S.zoneEdit) S.zoneEdit.index = -1; refreshStats(); renderZone(); draw(); }
+function zoneRemove(px, py) {
+  const h = zoneHandle(px, py);
+  if (!h || h.corner == null) return false;
+  if (zoneOutline().length <= 3) { toast("An outline keeps 3 corners at least", true); return true; }
+  pushUndo();
+  editableOutline().splice(h.corner, 1);
+  refreshStats(); renderZone(); draw();
+  return true;
+}
+function zoneHud() { return "area · drag a corner, drag an edge's dot for a new corner, right click takes one out · Esc: done"; }
+function openZoneAreas() {
+  const c = zoneCheck();
+  if (!c || (!c.bounds.length && !c.walls.length)) return;
+  pushUndo();
+  for (const a of c.walls) if (!S.project.open.walls.includes(a)) S.project.open.walls.push(a);
+  for (const a of c.bounds) if (!S.project.open.oob.includes(a)) S.project.open.oob.push(a);
+  refreshAll(); renderZone();
+  toast(`Opened: ${[...new Set([...c.walls, ...c.bounds])].join(", ")}`);
+}
+function renderZone() {
+  const box = $("zoneStatus");
+  if (!box) return;
+  const z = projectZone(), c = zoneCheck();
+  $("bZoneEdit").textContent = S.zoneEdit ? "Done (Esc)" : "Draw it bigger (A)";
+  $("bZoneEdit").disabled = !z;
+  $("bZoneReset").disabled = !S.project?.zone;
+  if (!z || !c) { box.textContent = S.zones ? `No streaming zone loads ${S.project?.area || "the sublevel"}.` : "Loading the streaming zones…"; $("zoneOpen").hidden = true; return; }
+  const problem = zoneProblem(c);
+  box.textContent = (c.grown ? `Zone ${z.id}: ${c.km2.toFixed(2)} km², the game's ${c.oldKm2.toFixed(2)} km².` : `Zone ${z.id} loads ${S.project.area}: ${c.oldKm2.toFixed(2)} km², the game's outline.`)
+    + (problem ? ` RoadTool will refuse it: ${problem}.` : c.grown ? " RoadTool will take it." : "");
+  box.classList.toggle("warn", !!problem);
+  const todo = [...new Set([...c.walls, ...c.bounds])];
+  $("zoneOpen").hidden = !todo.length;
+  $("zoneOpenText").textContent = todo.length ? `On the new ground still: ${c.walls.length ? `walls of ${c.walls.join(", ")}` : ""}${c.walls.length && c.bounds.length ? "; " : ""}${c.bounds.length ? `bounds of ${c.bounds.join(", ")}` : ""}.` : "";
+}
 const COLORS = { building: ["#67D2E2", "#9BE4EF"], road: ["#3B5585", "#8CA9E6"], tree: ["#4CCB8A", "#8BE3B4"], prop: ["#E8A33D", "#F2C47A"] };
 function colorOf(o) {
   const it = S.byName.get(o.bp);
@@ -307,44 +500,72 @@ function drawProject(px) {
     }
   }
 }
-// ------------------------------------------------------------------ the road tool (02.12)
-// A city builder's road tool, with the game's rigid road parts: every click builds the segment up to it
-// at once, of whole parts laid end to start (a part's ends: the middle of its cross-section at either
-// end, data/editor/catalog.json "ends"), and the next segment starts where the last part ended. C draws
-// curves: a click for the bend, a click for the end. Right click or Enter: the next click starts a new
-// road; Esc: back to Select. Rigid parts make a curve of straight ones turned at the joints.
+// ------------------------------------------------------------------ the road tools (02.12, curves 14.12)
+// A city builder's road tools, with the game's rigid road parts. Every click builds the stretch up to it
+// at once and the next one starts where the last part ended, on its heading.
+// - Road (R): the picked part (Part5 when none is), whole parts laid end to start along a straight line.
+// - Curve (C): a click for the bend, one for the end. Going on from a road's end, the bend stays on the
+//   road's heading (Alt frees it), so the curve leaves the road without a kink.
+// - Freeform (V): every click the end of an arc that goes on from the road's end without a kink.
+// Curve and Freeform lay the picked part's whole family - its curves and short straights too - chosen so
+// that the chain follows the line (roadsolve.js): every joint exact in plan. The tightest R18 curve is
+// R 117 m; a tighter line is followed as closely as the parts go (amber). A part's ends are its end rows
+// (data/editor/road_library.json), so roads also join exactly where they meet.
+// Right click or Enter: the next click starts a new road; Esc: back to Select.
 function lift() { const v = parseFloat($("roadLift").value); return isFinite(v) ? Math.max(0, Math.min(2, v)) : 0.1; }
 function roadPiece() {
   const sel = S.placing && S.placing.group === "road" ? S.placing : null;
   return sel || S.byName.get("Levels/HP2/Roads/R18_SL4-Road-0beabc9e-d3a3-4895-a3ed-878acf0a9b1e-Part5");
 }
-function startDraw(curve) {
+const TOOL_NAMES = { road: "road", curve: "curve", free: "freeform" };
+function startDraw(mode) {
   if (!S.project) return;
-  if (S.draw && S.draw.curve !== curve) { S.draw.curve = curve; S.draw.bend = null; toolButtons(); draw(); return; }
+  if (S.zoneEdit) stopZoneEdit();
+  if (S.draw && S.draw.mode !== mode) { S.draw.mode = mode; S.draw.bend = null; S.draw.cache = null; toolButtons(); draw(); return; }
   if (S.draw) { S.draw = null; toolButtons(); draw(); return; }
-  S.draw = { start: null, dir: null, bend: null, curve, piece: roadPiece() };
+  S.draw = { start: null, dir: null, bend: null, mode, piece: roadPiece() };
   S.placing = null; S.sel.clear(); renderCatalog(); refreshInspector(); toolButtons(); draw();
 }
 function toolButtons() {
-  $("toolSelect").classList.toggle("on", !S.draw);
-  $("toolRoad").classList.toggle("on", !!S.draw && !S.draw.curve);
-  $("toolCurve").classList.toggle("on", !!S.draw && S.draw.curve);
+  $("toolSelect").classList.toggle("on", !S.draw && !S.zoneEdit);
+  $("toolRoad").classList.toggle("on", S.draw?.mode === "road");
+  $("toolCurve").classList.toggle("on", S.draw?.mode === "curve");
+  $("toolFree").classList.toggle("on", S.draw?.mode === "free");
+  $("toolZone").classList.toggle("on", !!S.zoneEdit);
 }
+// a part's two ends in its own frame, the first where the catalog has its start (the way its slope and
+// pitch are measured): the library's end rows when known, else the catalog's
 function localEnds(it) {
-  const e = it && it.ends;
-  if (e) return { s: [e[0], e[1], e[2]], e: [e[3], e[4], e[5]] };
+  const p = it && S.lib && S.lib.get(it.name), c = it && it.ends;
+  if (p && p.start && p.end) {
+    let s = p.start, e = p.end;
+    if (c && Math.hypot(s[0] - c[0], s[2] - c[2]) > Math.hypot(e[0] - c[0], e[2] - c[2])) [s, e] = [e, s];
+    return { s, e };
+  }
+  if (c) return { s: [c[0], c[1], c[2]], e: [c[3], c[4], c[5]] };
   const a = ((it && it.axis) || 0) * D2R, L = ((it && it.length) || 100) / 2;
   return { s: [-Math.sin(a) * L, 0, -Math.cos(a) * L], e: [Math.sin(a) * L, 0, Math.cos(a) * L] };
 }
 function partLength(it) { const { s, e } = localEnds(it); return Math.hypot(e[0] - s[0], e[2] - s[2]) || 100; }
 // a point of a part's own frame in the world
 function worldOf(o, q) { const b = basis(o), at = [o.x || 0, o.y || 0, o.z || 0]; return [0, 1, 2].map((i) => at[i] + q[0] * b.r[i] + q[1] * b.u[i] + q[2] * b.f[i]); }
-// the project's road ends: where a new road can start or join, with the way on from there
+// the project's road ends: where a new road can start or join, with the way on from there (a curve's own
+// heading at its end, not its chord's)
 function roadEnds() {
   const out = [];
   for (const o of S.project.objects) {
     const it = o.layer === "roads" && S.byName.get(o.bp);
     if (!it) continue;
+    const p = S.lib && S.lib.get(o.bp);
+    if (p && p.frameStart && p.frameEnd) {
+      // the end frames in the world: the way on, and the pitch and bank a road going on starts with
+      const b = basis(o), axis = (F, j) => [0, 1, 2].map((i) => F[3 * j] * b.r[i] + F[3 * j + 1] * b.u[i] + F[3 * j + 2] * b.f[i]);
+      const ws = worldOf(o, p.start), we = worldOf(o, p.end);
+      const fe = axis(p.frameEnd, 2), re = axis(p.frameEnd, 0), fs = axis(p.frameStart, 2), rs = axis(p.frameStart, 0);
+      out.push({ x: we[0], y: we[1], z: we[2], dir: Math.atan2(fe[0], fe[2]), theta: Math.asin(fe[1]), bank: Math.asin(re[1]) },
+        { x: ws[0], y: ws[1], z: ws[2], dir: Math.atan2(fs[0], fs[2]) + Math.PI, theta: -Math.asin(fs[1]), bank: -Math.asin(rs[1]) });
+      continue;
+    }
     const { s, e } = localEnds(it), ws = worldOf(o, s), we = worldOf(o, e), dir = Math.atan2(we[0] - ws[0], we[2] - ws[2]);
     out.push({ x: we[0], z: we[2], dir }, { x: ws[0], z: ws[2], dir: dir + Math.PI });
   }
@@ -371,16 +592,20 @@ function aimPoint(wx, wz, shift) {
   }
   return p;
 }
-// the line from the start (through the bend) to a point, every half metre
-function segPoints(a, c, b) {
-  const len = c ? Math.hypot(c.x - a.x, c.z - a.z) + Math.hypot(b[0] - c.x, b[1] - c.z) : Math.hypot(b[0] - a.x, b[1] - a.z);
-  const n = Math.max(2, Math.ceil(len * 2)), pts = [];
-  for (let k = 0; k <= n; k++) {
-    const t = k / n;
-    pts.push(c ? [(1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b[0], (1 - t) ** 2 * a.z + 2 * (1 - t) * t * c.z + t * t * b[1]]
-               : [a.x + (b[0] - a.x) * t, a.z + (b[1] - a.z) * t]);
-  }
-  return pts;
+// the curve's bend: on the road's heading when it goes on from a road (Alt: anywhere)
+function bendPoint(p, alt) {
+  const d = S.draw;
+  if (d.dir == null || alt) return { x: p.x, z: p.z };
+  const tx = Math.sin(d.dir), tz = Math.cos(d.dir), t = Math.max(10, (p.x - d.start.x) * tx + (p.z - d.start.z) * tz);
+  return { x: d.start.x + tx * t, z: d.start.z + tz * t };
+}
+// the line the stretch follows, from the start (through the bend) to a point, a point every metre or two
+function linePoints(to) {
+  const d = S.draw, a = [d.start.x, d.start.z];
+  if (d.mode === "curve" && d.bend) return RoadSolve.bezier(a, [d.bend.x, d.bend.z], to, 1);
+  if (d.mode === "free" && d.dir != null) return RoadSolve.arc(a, d.dir, to, 1) || [a, to];
+  const n = Math.max(1, Math.ceil(Math.hypot(to[0] - a[0], to[1] - a[1])));
+  return Array.from({ length: n + 1 }, (_, k) => [a[0] + (to[0] - a[0]) * k / n, a[1] + (to[1] - a[1]) * k / n]);
 }
 // whole parts along the line: chords of the part's length, each from where the last ended; what is left
 // over half a part gets one more, straight on toward the end
@@ -414,10 +639,11 @@ function pieceOn(it, p0, p1) {
   o.y = r3(heightAt(p0[0], p0[1]).y + lift() - s[1]);
   return o;
 }
-function segmentPieces(to) {
+// the Road tool's parts (and the curves' when no chain of the family follows the line): the picked part
+// along chords, turned at the joints
+function chordPieces(pts) {
   const d = S.draw;
-  if (!d.start || !d.piece) return [];
-  const ch = chords(segPoints(d.start, d.bend, to), partLength(d.piece));
+  const ch = chords(pts, partLength(d.piece));
   const out = ch.map(([p0, p1]) => pieceOn(d.piece, p0, p1));
   let prev = d.dir, maxTurn = 0;
   for (const [p0, p1] of ch) {
@@ -429,25 +655,81 @@ function segmentPieces(to) {
   out.endPoint = ch.length ? ch[ch.length - 1][1] : null; out.endDir = prev;
   return out;
 }
+// the family's parts both ways round, for the solver; parts brought from another sublevel cost a little
+function familyCandidates(piece) {
+  const fam = S.lib && S.lib.get(piece.name)?.family;
+  if (!fam || !window.RoadSolve) return null;
+  S.candCache ??= new Map();
+  if (!S.candCache.has(fam)) {
+    const parts = S.catalog.filter((it) => it.group === "road" && it.kind !== "intersection" && S.lib.get(it.name)?.family === fam && it.status !== "blocked")
+      .map((it) => ({ lib: S.lib.get(it.name), penalty: it.status === "ok" ? 0 : 2 }));
+    S.candCache.set(fam, RoadSolve.candidates(parts));
+  }
+  return S.candCache.get(fam);
+}
+// Curve and Freeform: the chain of the family that follows the line in plan, then laid on the ground in 3D
+// (RoadSolve.lay3d: each part's start frame on the last one's end frame, its pitch to the ground) - so they
+// are not fitted to the terrain part by part afterwards, which would open the joints
+function solvedPieces(pts) {
+  const d = S.draw, cands = familyCandidates(d.piece);
+  if (!cands || !cands.length) return null;
+  const bank = d.start.bank || 0;
+  const line = RoadSolve.path(pts), start = { x: d.start.x, z: d.start.z, psi: d.dir, bank: bank / D2R };
+  const known = new Set(S.project.objects.map((o) => o.bp));
+  let r = RoadSolve.solve(line, cands, start, { known }), loose = false;
+  if (!r) { r = RoadSolve.solve(line, cands, start, { known, tol: 90 }); loose = !!r; }
+  if (!r) return null;
+  const y0 = d.start.y ?? heightAt(d.start.x, d.start.z).y + lift();
+  const laid = RoadSolve.lay3d(r.pieces, { x: d.start.x, y: y0, z: d.start.z, psi: d.dir, theta: d.start.theta ?? null, bank },
+    (x, z) => heightAt(x, z).y, { lift: lift() });
+  const out = laid.parts.map((q) => {
+    const o = { bp: q.bp, x: r3(q.T[0]), y: r3(q.T[1]), z: r3(q.T[2]), yaw: 0, layer: "roads", rot: q.R.map((v) => Math.round(v * 1e6) / 1e6) };
+    const pose = poseOf(o);
+    o.yaw = pose.yaw; o.pitch = r3(pose.pitch); o.roll = r3(pose.roll);
+    return o;
+  });
+  const e = laid.end;
+  Object.assign(out, { solved: true, loose: loose || r.maxDev > 8, maxDev: r.maxDev, tightest: r.tightest, maxTurn: 0, meters: r.meters,
+    endPoint: [e.x, e.z], endDir: e.psi, end3: { y: e.y, theta: e.theta, bank: e.bank }, cut: laid.cut, fill: laid.fill });
+  return out;
+}
+function segmentPieces(to) {
+  const d = S.draw;
+  if (!d.start || !d.piece) return [];
+  const key = [d.mode, d.start.x, d.start.z, d.start.y, d.dir, d.bend?.x, d.bend?.z, to[0].toFixed(1), to[1].toFixed(1), d.piece.name, S.historyRevision, lift()].join();
+  if (d.cache?.key === key) return d.cache.out;
+  const pts = linePoints(to);
+  const out = (d.mode !== "road" && solvedPieces(pts)) || chordPieces(pts);
+  d.cache = { key, out };
+  return out;
+}
 function drawClick(wx, wz, e) {
   const d = S.draw, p = aimPoint(wx, wz, e.shiftKey);
-  if (!d.start) { d.start = { x: p.x, z: p.z }; d.dir = p.end ? p.end.dir : null; draw(); return; }
-  if (d.curve && !d.bend) { d.bend = { x: p.x, z: p.z }; draw(); return; }
+  if (!d.start) {
+    d.start = p.end ? { x: p.x, z: p.z, y: p.end.y, theta: p.end.theta, bank: p.end.bank } : { x: p.x, z: p.z };
+    d.dir = p.end ? p.end.dir : null; draw(); return;
+  }
+  if (d.mode === "curve" && !d.bend) { d.bend = bendPoint(p, e.altKey); draw(); return; }
   const pieces = segmentPieces([p.x, p.z]);
   if (!pieces.length) return;
-  if (pieces.maxTurn > 20) toast(`${pieces.maxTurn.toFixed(0)}° at a joint: rigid parts leave a gap there - turn less at a time`, true);
+  if (pieces.loose) toast(`Tighter than the game's parts go (R ${Math.round(pieces.tightest)} m here): the road leaves the line by up to ${pieces.maxDev.toFixed(0)} m`, true);
+  else if (pieces.maxTurn > 20) toast(`${pieces.maxTurn.toFixed(0)}° at a joint: rigid parts leave a gap there - turn less at a time`, true);
   pushUndo();
   const first = S.project.objects.length;
   for (const o of pieces) S.project.objects.push(o);
   S.sel = new Set(pieces.map((o, k) => first + k));
   refreshAll();
-  if ($("autoFit").checked) fitObjects(pieces, true);
-  d.start = { x: pieces.endPoint[0], z: pieces.endPoint[1] }; d.dir = pieces.endDir; d.bend = null;
+  if ($("autoFit").checked && !pieces.solved) fitObjects(pieces, true);   // a solved chain lies on the ground already
+  d.start = { x: pieces.endPoint[0], z: pieces.endPoint[1], ...pieces.end3 }; d.dir = pieces.endDir; d.bend = null;
   if (p.end) { d.start = null; d.dir = null; }                // joined a road: this one ends there
   draw();
 }
 function stopRoad() { if (S.draw) { S.draw.start = null; S.draw.dir = null; S.draw.bend = null; draw(); } }
 function finishDraw() { stopRoad(); }
+function dashed(pts, px, color, dash) {
+  ctx.beginPath(); ctx.moveTo(...pts[0]); for (const q of pts) ctx.lineTo(...q);
+  ctx.setLineDash(dash.map((v) => v * px)); ctx.strokeStyle = color; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+}
 function drawRoadPreview(px) {
   const d = S.draw;
   if (!d) return;
@@ -455,41 +737,54 @@ function drawRoadPreview(px) {
   if (S.mouse.inside) {
     const p = aimPoint(S.mouse.wx, S.mouse.wz, S.shift);
     if (p.end) { ctx.strokeStyle = "#4CCB8A"; ctx.lineWidth = 2.5 * px; ctx.beginPath(); ctx.arc(p.x, p.z, 8 * px, 0, 2 * Math.PI); ctx.stroke(); }
-    if (d.start && !(d.curve && !d.bend)) {
+    if (d.start && !(d.mode === "curve" && !d.bend)) {
       const pieces = segmentPieces([p.x, p.z]);
       d.preview = pieces;
-      const bad = pieces.maxTurn > 20;
+      const color = pieces.loose || pieces.cut >= 2 ? "rgba(232,163,61,.62)" : pieces.maxTurn > 20 ? "rgba(239,127,110,.6)" : "rgba(103,210,226,.55)";
       for (const o of pieces) {
         const m = meshPath(o);
-        ctx.fillStyle = bad ? "rgba(239,127,110,.6)" : "rgba(103,210,226,.55)";
+        ctx.fillStyle = color;
         if (m) ctx.fill(m);
       }
-      const pts = segPoints(d.start, d.bend, [p.x, p.z]);
-      ctx.beginPath(); ctx.moveTo(...pts[0]); for (const q of pts) ctx.lineTo(...q);
-      ctx.setLineDash([6 * px, 5 * px]); ctx.strokeStyle = "#9BE4EF"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+      dashed(linePoints([p.x, p.z]), px, "#9BE4EF", [6, 5]);
     } else if (d.start) {
-      ctx.beginPath(); ctx.moveTo(d.start.x, d.start.z); ctx.lineTo(p.x, p.z);
-      ctx.setLineDash([3 * px, 4 * px]); ctx.strokeStyle = "#E8A33D"; ctx.lineWidth = 1.5 * px; ctx.stroke(); ctx.setLineDash([]);
+      // the curve's bend to come: on the road's heading when it goes on from one
+      const b = bendPoint(p, S.alt);
+      if (d.dir != null) dashed([[d.start.x, d.start.z], [d.start.x + Math.sin(d.dir) * 4000, d.start.z + Math.cos(d.dir) * 4000]], px, "rgba(232,163,61,.45)", [2, 6]);
+      dashed([[d.start.x, d.start.z], [b.x, b.z]], px, "#E8A33D", [3, 4]);
+      ctx.fillStyle = "#E8A33D"; ctx.beginPath(); ctx.arc(b.x, b.z, 3.5 * px, 0, 2 * Math.PI); ctx.fill();
     }
   }
   ctx.fillStyle = "#E6ECF5";
-  if (d.start) { ctx.beginPath(); ctx.arc(d.start.x, d.start.z, 4 * px, 0, 2 * Math.PI); ctx.fill(); }
+  if (d.start) {
+    ctx.beginPath(); ctx.arc(d.start.x, d.start.z, 4 * px, 0, 2 * Math.PI); ctx.fill();
+    if (d.dir != null) {                                         // the way the road goes on
+      ctx.beginPath(); ctx.moveTo(d.start.x, d.start.z); ctx.lineTo(d.start.x + Math.sin(d.dir) * 18 * px, d.start.z + Math.cos(d.dir) * 18 * px);
+      ctx.strokeStyle = "#E6ECF5"; ctx.lineWidth = 2 * px; ctx.stroke();
+    }
+  }
   if (d.bend) { ctx.fillStyle = "#E8A33D"; ctx.beginPath(); ctx.arc(d.bend.x, d.bend.z, 4 * px, 0, 2 * Math.PI); ctx.fill(); }
   // by the cursor: how many parts, how long, how sharp
   if (d.preview && d.preview.length && S.mouse.inside) {
-    const t = `${d.preview.length} × ${Math.round(partLength(d.piece))} m = ${Math.round(d.preview.meters)} m${d.preview.maxTurn > 0.5 ? ` · ${d.preview.maxTurn.toFixed(0)}°` : ""}`;
+    const pv = d.preview, n = `${pv.length} part${pv.length === 1 ? "" : "s"}`;
+    const t = pv.solved
+      ? `${n} · ${Math.round(pv.meters)} m${pv.tightest < 5000 ? ` · R ${Math.round(pv.tightest)} m` : ""}${pv.maxDev >= 3 ? ` · ${pv.maxDev.toFixed(0)} m off the line` : ""}`
+        + `${pv.cut >= 2 ? ` · ${pv.cut.toFixed(0)} m into the ground` : ""}${pv.fill >= 4 ? ` · ${pv.fill.toFixed(0)} m over it` : ""}`
+      : `${pv.length} × ${Math.round(partLength(d.piece))} m = ${Math.round(pv.meters)} m${pv.maxTurn > 0.5 ? ` · ${pv.maxTurn.toFixed(0)}°` : ""}`;
     ctx.save(); screenTransform();
     ctx.font = "12px 'Share Tech Mono', Consolas, monospace"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
     const w = ctx.measureText(t).width + 12;
     ctx.fillStyle = "rgba(7,12,26,.85)"; ctx.fillRect(S.mouse.x + 14, S.mouse.y - 30, w, 20);
-    ctx.fillStyle = d.preview.maxTurn > 20 ? "#EF7F6E" : "#E6ECF5"; ctx.fillText(t, S.mouse.x + 20, S.mouse.y - 14);
+    ctx.fillStyle = pv.loose || pv.cut >= 2 ? "#E8A33D" : pv.maxTurn > 20 ? "#EF7F6E" : "#E6ECF5"; ctx.fillText(t, S.mouse.x + 20, S.mouse.y - 14);
     ctx.restore();
   }
 }
 function drawHud() {
   const d = S.draw, name = d.piece ? short(d.piece.id) : "no road part";
-  const what = !d.start ? "click where the road starts" : d.curve && !d.bend ? "click the bend" : "click to build up to there";
-  return `${d.curve ? "curve" : "road"} · ${name} · ${what} · right click: new road · Esc: done`;
+  const what = !d.start ? "click where the road starts" : d.mode === "curve" && !d.bend ? (d.dir != null ? "click the bend (Alt: off the heading)" : "click the bend")
+    : "click to build up to there";
+  const parts = d.mode === "road" ? name : `${name} and its family`;
+  return `${TOOL_NAMES[d.mode]} · ${parts} · ${what} · right click: new road · Esc: done`;
 }
 function drawGhost(px) {
   if (!S.placing || !S.mouse.inside) return;
@@ -530,13 +825,13 @@ function hud() {
   $("hudZoom").textContent = `${S.view.s >= 1 ? S.view.s.toFixed(1) : S.view.s.toFixed(2)} px/m`;
   $("hudMode").textContent = S.grab?.kind === "key"
     ? `Move ${S.grab.axis?.toUpperCase() || "XZ"} · Enter to place · Esc to cancel`
-    : S.draw ? drawHud() : S.placing ? `placing: ${short(S.placing.id)} (Q/E turn, Esc stops)` : "";
+    : S.draw ? drawHud() : S.zoneEdit ? zoneHud() : S.placing ? `placing: ${short(S.placing.id)} (Q/E turn, Esc stops)` : "";
 }
 
 // ------------------------------------------------------------------ project
 function pushUndo() {
   finishGrab(false);
-  S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open }));
+  S.undo.push(snapshot());
   if (S.undo.length > 150) S.undo.shift();
   S.redo = [];
   S.historyRevision++;
@@ -546,12 +841,14 @@ function restore(snap) {
   const s = JSON.parse(snap);
   S.project.objects = s.objects;
   S.project.open = s.open;
+  if (s.zone) S.project.zone = s.zone; else delete S.project.zone;
   S.historyRevision++;
   S.sel.clear();
   refreshAll();
 }
-function undo() { finishGrab(false); if (!S.undo.length) return; S.redo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.undo.pop()); setDirty(true); }
-function redo() { finishGrab(false); if (!S.redo.length) return; S.undo.push(JSON.stringify({ objects: S.project.objects, open: S.project.open })); restore(S.redo.pop()); setDirty(true); }
+function snapshot() { return JSON.stringify({ objects: S.project.objects, open: S.project.open, zone: S.project.zone }); }
+function undo() { finishGrab(false); if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); setDirty(true); }
+function redo() { finishGrab(false); if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); setDirty(true); }
 function setDirty(d) { S.dirty = d; $("dirty").hidden = !d; }
 
 async function loadProjects(select) {
@@ -571,12 +868,13 @@ async function openProject(id) {
   S.project.objects = S.project.objects || [];
   for (const o of S.project.objects) if (o.rot && (o.pitch == null || o.roll == null)) { const p = poseOf(o); o.yaw = p.yaw; o.pitch = r3(p.pitch); o.roll = r3(p.roll); }
   S.projectId = id; localStorage.setItem("tme.project", id);
+  S.draw = null; S.zoneEdit = null; S.zoneCheck = null; toolButtons();
   S.sel.clear(); S.undo = []; S.redo = []; setDirty(false);
   $("projName").value = S.project.name || ""; $("projVersion").value = S.project.version || "0.1";
   $("projDesc").value = S.project.description || ""; $("extraLines").value = (S.project.extra || []).join("\n");
   $("optStreaming").checked = !!S.project.open.streaming; $("optDrivable").checked = !!S.project.open.drivable;
   $("optGround").checked = !!S.project.clearGrass;
-  fit(); refreshAll();
+  fit(); refreshAll(); renderZone();
 }
 async function newProject() {
   finishGrab(false);
@@ -835,9 +1133,11 @@ canvas.addEventListener("pointerdown", (e) => {
     if (S.draw.bend) S.draw.bend = null; else if (S.draw.start) stopRoad(); else { S.draw = null; toolButtons(); }
     draw(); return;
   }
+  if (S.zoneEdit && e.button === 2 && zoneRemove(x, y)) return;
   if (e.button === 2 || e.button === 1 || S.space) { S.drag = { kind: "pan", x, y, cx: S.view.cx, cz: S.view.cz }; canvas.setPointerCapture(e.pointerId); canvas.classList.add("pan"); return; }
   if (e.button !== 0 || !S.project) return;
   if (S.draw) { drawClick(wx, wz, e); return; }
+  if (S.zoneEdit) { if (zoneGrab(x, y)) { S.drag = { kind: "zone" }; canvas.setPointerCapture(e.pointerId); } return; }
   if (S.placing) { place(wx, wz); return; }
   const i = hit(wx, wz);
   if (i >= 0) {
@@ -857,6 +1157,7 @@ window.addEventListener("pointermove", (e) => {
   S.mouse.inside = x >= 0 && y >= 0 && x <= W && y <= H;
   const d = S.drag;
   if (d && d.kind === "pan") { S.view.cx = d.cx - (x - d.x) / S.view.s; S.view.cz = d.cz + (y - d.y) / S.view.s; }
+  else if (d?.kind === "zone") zoneDrag(x, y);
   else if (d?.kind === "move") {
     const dx = S.mouse.wx - d.wx, dz = S.mouse.wz - d.wz;
     if (!d.moved && Math.hypot(dx, dz) * S.view.s < 3) return;
@@ -883,9 +1184,11 @@ canvas.addEventListener("pointerup", () => {
   }
   if (d?.kind === "move" && S.grab?.from === "map") finishGrab(true);
   if (d && d.kind === "pan") renderAreas();
+  if (d?.kind === "zone") zoneDrop();
   draw();
 });
 canvas.addEventListener("lostpointercapture", () => {
+  if (S.drag?.kind === "zone") zoneDrop();
   S.drag = null;
   canvas.classList.remove("pan");
   if (S.grab?.from === "map" && S.grab.kind === "drag") finishGrab(false);
@@ -923,13 +1226,16 @@ window.addEventListener("keydown", (e) => {
     if (kk === "enter") { e.preventDefault(); stopRoad(); return; }
     if (kk === "backspace") { e.preventDefault(); if (S.draw.bend) S.draw.bend = null; else stopRoad(); draw(); return; }
   }
+  if (S.zoneEdit && k === "escape") { e.preventDefault(); stopZoneEdit(); return; }
   if (e.ctrlKey && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (e.ctrlKey && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (e.ctrlKey && k === "d") { e.preventDefault(); duplicateSel(); }
   else if (k === "delete" || k === "backspace") { e.preventDefault(); deleteSel(); }
   else if (k === "escape") { if (S.draw) { S.draw = null; toolButtons(); draw(); return; } S.placing = null; S.sel.clear(); renderCatalog(); refreshInspector(); draw(); }
-  else if (k === "r" && !e.ctrlKey) startDraw(false);
-  else if (k === "c" && !e.ctrlKey) startDraw(true);
+  else if (k === "r" && !e.ctrlKey) startDraw("road");
+  else if (k === "c" && !e.ctrlKey) startDraw("curve");
+  else if (k === "v" && !e.ctrlKey) startDraw("free");
+  else if (k === "a" && !e.ctrlKey) toggleZoneEdit();
 
   else if (k === "q") rotateSel(e.shiftKey ? -1 : -rotStep());
   else if (k === "e") rotateSel(e.shiftKey ? 1 : rotStep());
@@ -940,8 +1246,11 @@ window.addEventListener("keydown", (e) => {
     moveSel(k === "arrowleft" ? -st : k === "arrowright" ? st : 0, k === "arrowup" ? st : k === "arrowdown" ? -st : 0);
   }
 });
-window.addEventListener("keyup", (e) => { if (e.key === " ") S.space = false; if (e.key === "Shift") { S.shift = false; draw(); } });
-window.addEventListener("keydown", (e) => { if (e.key === "Shift") { S.shift = true; draw(); } });
+window.addEventListener("keyup", (e) => { if (e.key === " ") S.space = false; if (e.key === "Shift") { S.shift = false; draw(); } if (e.key === "Alt") { S.alt = false; draw(); } });
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Shift") { S.shift = true; draw(); }
+  if (e.key === "Alt") { S.alt = true; e.preventDefault(); draw(); }    // the curve's bend off the road's heading (and no menu bar)
+});
 canvas.addEventListener("dblclick", (e) => { if (S.draw) { e.preventDefault(); finishDraw(); } });
 document.addEventListener("pointerdown", event => {
   if (S.grab && event.target !== canvas) finishGrab(false);
@@ -949,6 +1258,7 @@ document.addEventListener("pointerdown", event => {
 window.addEventListener("blur", () => {
   S.space = false;
   S.shift = false;
+  S.alt = false;
   if (S.grab?.from === "map") finishGrab(false);
 });
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
@@ -1001,7 +1311,7 @@ function renderAreas() {
     for (const c of [cw, co]) c.onchange = () => {
       pushUndo(); const k = c.dataset.k, arr = S.project.open[k];
       if (c.checked) { if (!arr.includes(a.area)) arr.push(a.area); } else S.project.open[k] = arr.filter((x) => x !== a.area);
-      renderAreas(); refreshStats(); draw();
+      renderAreas(); refreshStats(); renderZone(); draw();
     };
     row.onmouseenter = () => { S.hoverArea = a; draw(); };
     row.onmouseleave = () => { S.hoverArea = null; draw(); };
@@ -1009,7 +1319,7 @@ function renderAreas() {
   }
 }
 function renderLayerToggles() {
-  const names = { relief: "terrain relief", ai: "AI roads (the whole county)", roads: "R18 road meshes", objects: "R18 objects", walls: "invisible walls", oob: "area bounds (out of bounds)", grid: "grid", labels: "building names" };
+  const names = { relief: "terrain relief", ai: "AI roads (the whole county)", roads: "R18 road meshes", objects: "R18 objects", walls: "invisible walls", oob: "area bounds (out of bounds)", zones: "streaming zones (all)", grid: "grid", labels: "building names" };
   const box = $("layerToggles"); box.innerHTML = "<h3>Show on the map</h3>";
   for (const k of Object.keys(names)) {
     const l = document.createElement("label"); l.className = "check";
@@ -1050,12 +1360,21 @@ function refreshStats() {
     ["OOB removed", (op.oob || []).length ? op.oob.join(", ") : "—"],
     ["streaming / surfaces", `${op.streaming ? "OFF (roads may vanish)" : "—"} / ${op.drivable ? "drivable" : "—"}`, op.streaming ? "warn" : ""],
     ["ground under roads", S.project.clearGrass ? "cleared (test)" : "—"],
+    ...zoneRows(),
     ["last build", lb ? `v${lb.version}, ${lb.at}` : "—"],
   ];
   $("stats").innerHTML = rows.map(([k, v, c]) => `<span class="k">${k}</span><span class="v ${c || ""}"></span>`).join("");
   [...$("stats").querySelectorAll(".v")].forEach((el, i) => { el.textContent = rows[i][1]; });
 }
-function refreshAll() { refreshInspector(); refreshStats(); renderAreas(); draw(); }
+// the streaming zone, and the objects no zone of the project's sublevel covers: they would not load
+function zoneRows() {
+  const c = zoneCheck();
+  if (!c) return [];
+  const P = zoneOutline(), outside = S.project.objects.filter((o) => !inPoly(o.x, o.z, P)).length;
+  return [["streaming zone", c.grown ? `${c.zone.id} grown, ${c.km2.toFixed(2)} km²` : `${c.zone.id}, the game's`, zoneProblem(c) ? "warn" : ""],
+    ["outside the zone", outside ? `${outside} (they would not load)` : "—", outside ? "warn" : ""]];
+}
+function refreshAll() { refreshInspector(); refreshStats(); renderAreas(); renderZone(); draw(); }
 function toast(msg, err) {
   const t = $("toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), err ? 6000 : 2600);
@@ -1182,9 +1501,14 @@ $("zoomIn").onclick = () => zoomAt(W / 2, H / 2, 1.4);
 $("zoomOut").onclick = () => zoomAt(W / 2, H / 2, 1 / 1.4);
 $("zoomFit").onclick = fit;
 document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("button"); if (b) b.blur(); });
-$("toolSelect").onclick = () => { if (S.draw) { S.draw = null; toolButtons(); draw(); } };
-$("toolRoad").onclick = () => startDraw(false);
-$("toolCurve").onclick = () => startDraw(true);
+$("toolSelect").onclick = () => { if (S.zoneEdit) stopZoneEdit(); if (S.draw) { S.draw = null; toolButtons(); draw(); } };
+$("toolRoad").onclick = () => startDraw("road");
+$("toolCurve").onclick = () => startDraw("curve");
+$("toolFree").onclick = () => startDraw("free");
+$("toolZone").onclick = toggleZoneEdit;
+$("bZoneEdit").onclick = toggleZoneEdit;
+$("bZoneReset").onclick = () => { if (!S.project?.zone) return; pushUndo(); delete S.project.zone; refreshAll(); renderZone(); };
+$("bZoneOpen").onclick = openZoneAreas;
 document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
@@ -1244,7 +1568,7 @@ async function pollBuild() {
     renderCatalog();
     S.tool = await getJSON("/api/status");
     S.tool.ok = S.tool.tool;
-    await loadProjects();
+    await loadProjects(q.get("project") || undefined);     // ?project=<id> opens that one
     const previewPreference = localStorage.getItem("tme.preview");
     if (previewPreference === "true" || (previewPreference !== "false" && S.tool.previewMap)) showPreview(true);
     const b = await getJSON("/api/build");

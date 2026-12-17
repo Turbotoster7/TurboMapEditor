@@ -57,6 +57,19 @@
         <label class="check"><input type="checkbox" id="optGround"><span>Clear the ground under my roads (experimental)<br><small>no grass, no stones: under each road part the terrain gets the ground the game has under its own road in that tile</small></span></label>
       </div>
       <div class="group">
+        <h3>New ground <small>the project's streaming zone</small></h3>
+        <p class="hint">A sublevel loads only while the car is in a zone that loads it, and the game's zones run along its roads. Draw the project's zone over the ground you build on; RoadTool redraws it in the mod.</p>
+        <p id="zoneStatus" class="zone-status"></p>
+        <div class="row">
+          <button id="bZoneEdit">Draw it bigger (A)</button>
+          <button id="bZoneReset" class="ghost" title="Back to the game's outline">Game's outline</button>
+        </div>
+        <div id="zoneOpen" hidden>
+          <p id="zoneOpenText" class="zone-status warn"></p>
+          <button id="bZoneOpen">Open those walls and bounds</button>
+        </div>
+      </div>
+      <div class="group">
         <h3>Areas <small id="areaCount"></small></h3>
         <input id="areaSearch" class="search" placeholder="r18_sl4, int_c…" spellcheck="false">
         <div class="areaHead"><span>area</span><span title="Remove the area's invisible walls">walls</span><span title="Remove the area's out-of-bounds rule (the reset)">OOB</span></div>
@@ -83,7 +96,8 @@
           <li><kbd>Q</kbd> <kbd>E</kbd> turn, <kbd>Shift</kbd> + wheel turns by 1°</li>
           <li><kbd>←↑→↓</kbd> move 1 m (<kbd>Shift</kbd> 10 m)</li>
           <li><kbd>Ctrl+D</kbd> duplicate, <kbd>Del</kbd> delete, <kbd>F</kbd> show the selection</li>
-          <li><kbd>R</kbd> draw a road, <kbd>C</kbd> a curve: click points, <kbd>Shift</kbd> turns in 15° steps, <kbd>Enter</kbd> or double click ends, <kbd>Backspace</kbd> takes the last point back, <kbd>Esc</kbd> cancels</li>
+          <li><kbd>R</kbd> draw a road, <kbd>C</kbd> a curve (a click for the bend, one for the end; <kbd>Alt</kbd> takes the bend off the road's heading), <kbd>V</kbd> freeform (every click bends the road on without a kink): <kbd>Shift</kbd> turns in 15° steps, <kbd>Enter</kbd> or double click ends, <kbd>Backspace</kbd> takes the last point back, <kbd>Esc</kbd> cancels</li>
+          <li><kbd>A</kbd> the streaming zone: drag a corner, drag an edge's dot for a new corner, right click takes one out</li>
           <li><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>, <kbd>Ctrl+S</kbd> save</li>
         </ul>
       </div>
@@ -119,7 +133,9 @@
     <div class="tools">
       <button id="toolSelect" class="on" title="Select and move (Esc)">Select</button>
       <button id="toolRoad" title="Draw a road: click points, Enter ends (R)">Road</button>
-      <button id="toolCurve" title="Draw a curve: click the bend, then the end (C)">Curve</button>
+      <button id="toolCurve" title="Draw a curve of the game's curved parts: click the bend, then the end (C)">Curve</button>
+      <button id="toolFree" title="Freeform: every click bends the road on from its end without a kink (V)">Freeform</button>
+      <button id="toolZone" title="Grow the project's streaming zone over new ground (A)">Area</button>
     </div>
     <div class="zoombox">
       <button id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button>
@@ -195,6 +211,7 @@
   </aside>
 </main>
 <script src="/web/workspace.js"></script>
+<script src="/web/roadsolve.js"></script>
 <script src="/web/app.js"></script>
 </body>
 </html>

@@ -108,6 +108,22 @@ Part5) square to the R18 road from (-3875, 2789): 300 m (-4118, 2965), 700 m (-4
 (-4846, 3494), and on the mesa (-5320, 3400, y 437.6); R18_SL4's walls and the out-of-bounds rules of
 R18_SL3/4/5 out, no surface resets. B keeps the game's zones, A has zone 88 drawn. Each alone.
 
+### Growing the zone in the editor (14.12)
+
+The project keeps `zone: {zone: <guid>, outline: [[x, z], ...]}`. `editor/project.py` writes it as
+`zoneshape|<guid>|...` after the walls and bounds.
+
+- The Area tool (`A`) edits the outline. Its check is RoadTool's: on the same 10 m grid, the old area
+  must be kept and no other zone entered.
+- It also lists the areas whose out-of-bounds outlines or wall points lie on the new ground.
+- Test A's outline above: 2.41 km2 (the game's 0.42), nothing lost, no overlap. It needs R18_SL4's walls
+  and R18_SL3/4/5's bounds open.
+- `projects/dust_lake_frontier.json` (TurboRivals Dust Lake Frontier 0.1) has:
+  - that outline, those walls and bounds open, and surfaces drivable;
+  - 14 parts (1.1 km) from the R18 road at (-3875, 2789) over the lake bed, laid by the editor's solver.
+- **In-game test:** build it and drive west from Dust Lake City onto the new road. Check that its parts
+  load, and that the car is not reset or dropped out there.
+
 ### Objects in a static model group (fences, clusters, barriers)
 
 Most small things a sublevel shows are members of its `StaticModelGroupEntityData`: the ebx holds per
@@ -294,6 +310,33 @@ Run `python -I scripts/road_solver.py demo`, or give it a `path.json` with
   heightfield there (terrain edits load in game), or by drawing the line round the spur.
 - Families of one width mix cleanly in plan, but each brings its own textures (see the costs above).
 - Next steps: the editor's "lay a road along a line" built on `solve()`, and the scale test.
+
+### Curves in the editor (14.12)
+
+The editor's Curve and Freeform tools (`editor/web/roadsolve.js`) port the search above to the page.
+
+- In plan the search uses the picked part's family from the catalog: 55 R18 Sun Valley Run parts, 110
+  both ways round. Parts brought from another sublevel cost a little more, as do kinds the project does
+  not use yet. A 1.5 km line takes 24-35 ms, so the preview is solved live.
+  - Joints in plan are exact (1e-12 m).
+  - Off the line: about 1-2 m on gentle lines, 5.7 m on an R 120 m half circle.
+  - The tightest radius the family gives is R 117 m (SL1 b83f Part6, 46 deg). An R 80 m line has no
+    chain within 25 m.
+- **The catalog's `ends` are not the parts' end rows.** They differ by up to 6 m (Curve SL1 b83f
+  Part3). The library's `start`/`end` are the rows the game's own parts meet at, within 7 mm. The
+  editor's snapping, joins and straights now use the library's ends, ordered like the catalog's, so
+  `slope` and the pitch keep their sign.
+- **Fitting curved parts to the terrain one by one opens the joints**, by up to 1.08 m in a 19-part test
+  road. A curve's own grade and bank are taken out about the catalog's axis, which is not its chord.
+- So the chain is laid in 3D instead (`lay3d`). Each part's start frame goes on the last end frame:
+  - the same point, heading and bank, so there is no gap, no kink and no step across a joint;
+  - only the pitch is chosen, within 2 deg of the last end's: the end lands on the ground smoothed over
+    ~60 m, and the centreline stays near the ground. Under the ground costs 4x over it.
+  - The search keeps the bank near 0 (6 deg at most). The parts' own bank changes add up along a chain.
+  - Joints in the test road: 1 mm at most, which is the rounding of `rot` and the positions.
+- Rigid 100 m parts do not follow bumps. West of the lake bed (x -4400..-4700, z 2700-3100) the 2 m
+  ground has ±15 m humps, and a road there runs up to 19 m into the ground. The label by the cursor
+  shows that depth. The flat lake bed (279-282 m) is at z 2400-2800 for x -4850..-3700.
 
 ## Grass and stones under a new road (testing)
 

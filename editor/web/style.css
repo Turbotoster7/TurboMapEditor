@@ -203,6 +203,8 @@ pre.log:empty { display: none; }
 .stats .k { color: var(--faint); }
 .stats .v { font-family: var(--tech); text-align: right; }
 .stats .warn { color: var(--amber); }
+.zone-status { font-size: 12px; margin: 4px 0 8px; color: var(--muted); }
+.zone-status.warn { color: var(--amber); }
 .stats .v { overflow-wrap: anywhere; }
 .side-details { border-bottom: 1px solid var(--line); }
 .side-details > summary { padding: 10px 12px; cursor: pointer; color: var(--text); font-weight: 600; }
