@@ -31,6 +31,10 @@ move around. The export stays out of Git. You can set `TME_PREVIEW_MAP` to
 use a file in another folder, or use **Open map file** in the 3D pane.
 If you already have a streamed export folder, package it with
 `node editor/web/redview/tools/pack-map-file.mjs <export-folder> data/game/preview.redview`.
+Without an export, make one from what the extraction already wrote (a few seconds, about 55 MB):
+`python -I scripts/make_preview.py`. It holds the terrain (2 m over Dust Lake and the west of the
+county, 4 m elsewhere), every road part of the county at its place, and a box for each building, tree
+and prop of the catalog.
 
 Drag the narrow dividers to give a pane more space. Double-click a divider
 to reset it. The editor remembers the layout in that browser.
